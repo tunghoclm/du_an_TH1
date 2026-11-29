@@ -496,7 +496,7 @@ class GateTests(unittest.TestCase):
         self.assertIn('required', by_id['slot-name'][0])
         self.assertEqual(len(controls.slot_values), len(database.DEFAULT_AREAS) * database.SLOTS_PER_AREA)
         source_buttons = [attrs for attrs, _, _ in controls.found if 'data-source' in attrs]
-        self.assertEqual(len(source_buttons), 2)
+        self.assertEqual(len(source_buttons), 3)
         self.assertTrue(all(attrs['type'] == 'button' for attrs in source_buttons))
 
     def test_system_settings_vietqr_configuration_and_gate_reflection(self):

@@ -8,6 +8,7 @@
 {% block breadcrumb %}{{ 'Cổng xe vào bãi' if is_entry else 'Cổng xe ra bãi' }}{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="/css/entry_exit.css">
+<link rel="stylesheet" href="/css/alerts.css">
 {% endblock %}
 
 {% block content %}
@@ -91,6 +92,7 @@
   <input type="hidden" name="token" id="gate-token" value="{{ token }}">
   <input type="hidden" name="checked_plate" id="checked-plate" value="{{ plate }}">
   <input type="hidden" name="source" id="source-select" value="{{ source }}">
+  <input type="hidden" name="manual_fallback" id="manual-fallback-input" value="{{ '1' if manual_fallback else '0' }}">
 
   <!-- CỘT TRÁI: CAMERA TRỰC TIẾP / TẢI ẢNH -->
   <section class="panel lane-panel gate-media">
@@ -125,7 +127,7 @@
           <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
         </span>
         <div>
-          <h2 id="media-source-label">{{ 'Camera trực tiếp' if source == 'camera' else 'Ảnh tải lên' }}</h2>
+          <h2 id="media-source-label">{{ 'Camera trực tiếp' if source == 'camera' else ('Ảnh tải lên' if source == 'upload' else 'Nhập tay dự phòng') }}</h2>
           <p>{{ 'Camera AI nhận diện biển số làn vào' if is_entry else 'Camera AI nhận diện biển số làn ra' }}</p>
         </div>
       </div>
@@ -142,6 +144,12 @@
                 data-source="upload"
                 aria-pressed="{{ 'true' if source == 'upload' else 'false' }}">
           Tải ảnh biển số
+        </button>
+        <button type="button"
+                class="{% if source == 'manual' %}selected{% endif %}"
+                data-source="manual"
+                aria-pressed="{{ 'true' if source == 'manual' else 'false' }}">
+          Nhập tay dự phòng
         </button>
       </div>
     </div>
@@ -199,7 +207,7 @@
     <div class="lane-content">
       <!-- Điều khiển Camera -->
       {% set all_cam_vals = [device_settings.entry_plate_camera, device_settings.exit_plate_camera, device_settings.entry_overview_camera, device_settings.exit_overview_camera] if device_settings else [] %}
-      <div id="camera-controls" class="camera-Controls-bar" style="margin-top:0;" {% if source == 'upload' %}hidden{% endif %}>
+      <div id="camera-controls" class="camera-Controls-bar" style="margin-top:0;" {% if source != 'camera' %}hidden{% endif %}>
         <select id="camera-select"
                 data-default-device="{{ device_settings[direction ~ '_plate_camera'] if device_settings else '' }}"
                 data-ip-cameras="{{ all_cam_vals|join('|') }}"
@@ -211,7 +219,7 @@
         <button type="button" id="camera-capture" class="btn btn-outline camera-capture" title="Chụp khung hình hiện tại và nhận diện biển số" disabled><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3Z"/><circle cx="12" cy="13" r="4"/></svg><span id="camera-capture-label">Chụp</span></button>
       </div>
 
-      <div id="camera-status" class="camera-status-bar" style="margin-top:0;" {% if source == 'upload' %}hidden{% endif %}>
+      <div id="camera-status" class="camera-status-bar" style="margin-top:0;" {% if source != 'camera' %}hidden{% endif %}>
         Camera đang tắt. Bấm "Bắt đầu" để quét biển số trực tiếp.
       </div>
 
@@ -230,6 +238,28 @@
               Nhận diện từ ảnh
             </button>
           </div>
+        </div>
+      </div>
+
+      <!-- Điều khiển Nhập tay dự phòng -->
+      <div id="manual-panel" class="manual-fallback-panel" {% if source != 'manual' %}hidden{% endif %}>
+        <div class="manual-fallback-banner">
+          <span>⚠️ Chế độ nhập tay dự phòng (không có ảnh camera) — bắt buộc ghi rõ lý do.</span>
+        </div>
+        <div class="manual-reason-chips" role="group" aria-label="Chọn nhanh lý do dự phòng">
+          {% for r_opt in (manual_reasons or []) %}
+            <button type="button" class="manual-reason-chip" data-manual-reason-chip="{{ r_opt }}">{{ r_opt }}</button>
+          {% endfor %}
+        </div>
+        <div class="form-field" style="margin:0;">
+          <label for="manual-reason">Lý do nhập tay dự phòng (bắt buộc, 3–300 ký tự)</label>
+          <input type="text"
+                 id="manual-reason"
+                 name="manual_reason"
+                 maxlength="300"
+                 value="{{ manual_reason or '' }}"
+                 placeholder="Nhập lý do không có ảnh camera..."
+                 {% if source != 'manual' %}disabled{% endif %}>
         </div>
       </div>
     </div>
@@ -274,8 +304,8 @@
                     data-has-preview="{{ 'true' if has_preview else 'false' }}"
                     class="btn btn-outline"
                     style="white-space:nowrap;"
-                    {% if not has_preview %}hidden{% endif %}>
-              Đối chiếu
+                    {% if not has_preview and not manual_fallback %}hidden{% endif %}>
+              {{ 'Đối chiếu thủ công' if manual_fallback else 'Đối chiếu' }}
             </button>
           </div>
         </div>
@@ -289,6 +319,8 @@
                  placeholder="Nhập ghi chú nếu cần...">
         </div>
       </div>
+
+      <div id="gate-capacity-strip" class="gate-capacity-strip" aria-live="polite" hidden></div>
 
       <div id="gate-result">
         {% include '_gate_result.html' %}
@@ -475,4 +507,5 @@
 
 {% block extra_js %}
 <script src="/static/js/gate.js"></script>
+<script src="/static/js/alerts.js" defer></script>
 {% endblock %}

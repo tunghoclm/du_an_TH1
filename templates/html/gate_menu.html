@@ -26,6 +26,7 @@
     <input type="hidden" name="token" value="" data-lane-token="{{ direction }}">
     <input type="hidden" name="checked_plate" value="" data-lane-checked="{{ direction }}">
     <input type="hidden" name="source" value="camera" data-lane-source="{{ direction }}">
+    <input type="hidden" name="manual_fallback" value="0" data-lane-manual="{{ direction }}">
 
     <header class="lane-card-header">
       <div class="lane-card-title">
@@ -36,6 +37,7 @@
       <div class="lane-source-switch" role="group" aria-label="Nguồn ảnh làn {{ lane_name }}">
         <button type="button" class="lane-chip-btn is-active" data-lane-mode="camera" data-lane-dir="{{ direction }}" aria-pressed="true">Camera</button>
         <button type="button" class="lane-chip-btn" data-lane-mode="upload" data-lane-dir="{{ direction }}" aria-pressed="false">Tải ảnh</button>
+        <button type="button" class="lane-chip-btn" data-lane-mode="manual" data-lane-dir="{{ direction }}" aria-pressed="false">Nhập tay dự phòng</button>
       </div>
     </header>
 
@@ -95,6 +97,25 @@
     <div class="lane-controls-bar" data-lane-controls-upload="{{ direction }}" hidden>
       <input type="file" name="image" accept="image/*" class="lane-file-input" data-lane-file="{{ direction }}" aria-label="Chọn ảnh xe {{ lane_name }}">
       <button type="button" class="lane-ctrl-btn is-accent" data-lane-recognize="{{ direction }}">Nhận diện ảnh</button>
+    </div>
+
+    <div class="lane-manual-panel" data-lane-controls-manual="{{ direction }}" hidden>
+      <div class="lane-manual-top">
+        <span class="lane-manual-banner">⚠️ Nhập tay dự phòng (không cần ảnh) — bắt buộc lý do</span>
+        <button type="button" class="lane-ctrl-btn is-accent" data-lane-manual-check="{{ direction }}">Đối chiếu thủ công</button>
+      </div>
+      <div class="lane-manual-chips" role="group" aria-label="Chọn nhanh lý do dự phòng làn {{ lane_name }}">
+        {% for r_opt in (manual_reasons or []) %}
+          <button type="button" class="lane-manual-chip" data-lane-reason-chip="{{ direction }}" data-reason-value="{{ r_opt }}">{{ r_opt }}</button>
+        {% endfor %}
+      </div>
+      <input type="text"
+             class="lane-manual-reason-input"
+             name="manual_reason"
+             maxlength="300"
+             data-lane-reason="{{ direction }}"
+             placeholder="Lý do nhập tay dự phòng (3–300 ký tự)..."
+             disabled>
     </div>
 
     <!-- Nhập / sửa biển số & ghi chú -->

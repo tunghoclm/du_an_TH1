@@ -2,11 +2,21 @@
 import csv
 from datetime import date, datetime
 from io import StringIO
+import re
 from urllib.parse import urlencode
 
 import database
 from plate_utils import plate_key
 from invoice_periods import PERIOD_GROUPS, PERIOD_LABELS, datetime_input, period_bounds
+
+_TIME_HMS_RE = re.compile(r'^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$')
+
+
+def _norm_hms(val, is_end=False):
+    val = (val or '').strip()
+    if len(val) == 5:
+        return val + (':59' if is_end else ':00')
+    return val[:8]
 
 
 def get_invoices(role, user_id):
@@ -58,7 +68,7 @@ def invoice_context(args, role, user_id, today=None):
     today = today or date.today()
     records = get_invoices(role, user_id)
     filters = {key: args.get(key, '').strip() for key in
-               ('q', 'range', 'from', 'to', 'area', 'vehicle_type', 'fee', 'payment_method', 'sort', 'direction')}
+               ('q', 'range', 'from', 'to', 'time_from', 'time_to', 'area', 'vehicle_type', 'fee', 'payment_method', 'sort', 'direction')}
     if args.get('payment_choice') in database.PAYMENT_METHODS:
         filters['payment_method'] = args['payment_choice']
     if filters['payment_method'] not in database.PAYMENT_METHODS:
@@ -81,6 +91,13 @@ def invoice_context(args, role, user_id, today=None):
         start, end = period_bounds(filters['range'], today, filters['from'], filters['to'])
     except ValueError as error:
         errors.append(str(error))
+    if filters['range'] == 'custom':
+        filters['time_from'] = filters['time_to'] = ''
+    elif any(v and not _TIME_HMS_RE.fullmatch(v) for v in (filters['time_from'], filters['time_to'])):
+        errors.append('Khung giờ không hợp lệ. Vui lòng chọn theo HH:MM:SS.')
+        filters['time_from'] = filters['time_to'] = ''
+    tf_hms = _norm_hms(filters['time_from'], is_end=False) if filters['time_from'] else ''
+    tt_hms = _norm_hms(filters['time_to'], is_end=True) if filters['time_to'] else ''
     areas = sorted({r['area_name'] for r in records if r['area_name']})
     types = sorted({r['vehicle_type_name'] for r in records})
     keyword = filters['q'].casefold()
@@ -93,10 +110,20 @@ def invoice_context(args, role, user_id, today=None):
                                 for field in ('code', 'plate_number', 'customer_name'))
                             or (key and key in plate_key(record['plate_number']))):
             return False
-        if start:
+        if start or tf_hms or tt_hms:
             try:
                 stamp = datetime.fromisoformat(record['exit_time'])
-                if not start <= stamp < end:
+                if start and not start <= stamp < end:
+                    return False
+                hms = stamp.strftime('%H:%M:%S')
+                if tf_hms and tt_hms:
+                    if tf_hms <= tt_hms and not (tf_hms <= hms <= tt_hms):
+                        return False
+                    if tf_hms > tt_hms and not (hms >= tf_hms or hms <= tt_hms):
+                        return False
+                elif tf_hms and hms < tf_hms:
+                    return False
+                elif tt_hms and hms > tt_hms:
                     return False
             except (ValueError, TypeError):
                 return False
@@ -134,7 +161,8 @@ def invoice_context(args, role, user_id, today=None):
                 areas=areas, vehicle_types=types, query_string=query_string,
                 payment_methods=database.PAYMENT_METHODS,
                 period_groups=PERIOD_GROUPS, period_label=PERIOD_LABELS.get(filters['range'], 'Hôm nay'),
-                custom_from=datetime_input(filters['from']), custom_to=datetime_input(filters['to'], end=True),
+                custom_from=datetime_input(filters['from'], include_seconds=True),
+                custom_to=datetime_input(filters['to'], end=True, include_seconds=True),
                 first_item=(page - 1) * per_page + 1 if filtered else 0,
                 last_item=min(page * per_page, len(filtered)))
 

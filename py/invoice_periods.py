@@ -33,8 +33,13 @@ def period_bounds(key, today, start_value='', end_value=''):
             end = datetime.fromisoformat(end_value)
             if start.tzinfo is not None or end.tzinfo is not None or start > end:
                 raise ValueError
-            # A date includes the whole day; a datetime includes the entire selected minute.
-            end += timedelta(days=1) if len(end_value) == 10 else timedelta(minutes=1)
+            # A date includes the whole day; a minute datetime includes the whole minute; a second datetime includes the whole second.
+            if len(end_value) == 10:
+                end += timedelta(days=1)
+            elif len(end_value) <= 16:
+                end += timedelta(minutes=1)
+            else:
+                end += timedelta(seconds=1)
             return start, end
         except (ValueError, TypeError, OverflowError):
             raise ValueError('Vui lòng chọn thời gian bắt đầu và kết thúc hợp lệ, theo đúng thứ tự.') from None
@@ -79,14 +84,16 @@ def period_bounds(key, today, start_value='', end_value=''):
     return datetime.combine(start, time.min), datetime.combine(end, time.min)
 
 
-def datetime_input(value, end=False):
+def datetime_input(value, end=False, include_seconds=False):
     """Keep links using date-only filters compatible with datetime-local inputs."""
     if not value:
         return ''
     try:
         stamp = datetime.fromisoformat(value)
         if len(value) == 10 and end:
-            stamp = stamp.replace(hour=23, minute=59)
+            stamp = stamp.replace(hour=23, minute=59, second=59 if include_seconds else 0)
+        if include_seconds or stamp.second:
+            return stamp.isoformat(timespec='seconds')
         return stamp.isoformat(timespec='minutes')
     except (ValueError, TypeError):
         return ''

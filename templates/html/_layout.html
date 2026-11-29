@@ -12,6 +12,9 @@
   {% block extra_css %}{% endblock %}
   <link rel="stylesheet" href="/css/navigation.css">
   <link rel="stylesheet" href="/css/support.css">
+  {% if current_user_role in ('admin', 'manager') %}
+  <link rel="stylesheet" href="/css/alerts.css">
+  {% endif %}
 </head>
 <body class="{% block body_class %}{% endblock %}">
   {% set _fullname = current_user_fullname or session.get('username') or 'Người dùng' %}
@@ -56,6 +59,9 @@
   {% include '_support_widget.html' %}
   <script src="/static/js/navigation.js" defer></script>
   <script src="/static/js/support.js" defer></script>
+  {% if _is_staff %}
+  <script src="/static/js/alerts.js" defer></script>
+  {% endif %}
   <script>
     (function () {
       document.querySelectorAll('[data-table-search]').forEach(function (input) {

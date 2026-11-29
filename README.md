@@ -48,8 +48,7 @@ smart_parking/
 │   ├── export_stats.py        #   Xuất báo cáo Thống kê ra Excel (.xlsx) / PDF
 │   ├── plate_yolo.py          #   Dò vùng biển số bằng YOLOv8 (tùy chọn)
 │   ├── plate_preprocess.py    #   Phân dòng, chỉnh phối cảnh, ánh sáng vùng biển số
-│   ├── plate_recognition.py   #   OCR biển số (YOLOv8/OpenCV + EasyOCR)
-│   ├── plate_api.py
+│   ├── plate_recognition.py   #   OCR biển số cục bộ (YOLOv8/OpenCV + EasyOCR)
 │   ├── plate_utils.py
 │   ├── download_yolo_model.py #   Tải model YOLOv8 về cache/yolo/
 │   └── generate_sample_plate.py  # Tạo ảnh biển số mẫu để test
@@ -194,25 +193,28 @@ Nút **Hỗ trợ** ở góc phải dưới xuất hiện trên các trang sau �
 - Lịch sử AI thuộc từng tài khoản; tin nhắn nhân viên và hồ sơ/xe/hóa đơn không được
   đưa vào mô hình. Hội thoại không tự động trở thành dữ liệu huấn luyện.
 
-Quản trị viên mở **Cài đặt → Trợ lý AI** tại `/settings?section=ai`:
+Quản trị viên quản lý, đánh giá và huấn luyện trợ lý qua các API nội bộ `/api/support/ai/*`
+hoặc công cụ CLI `py/train_chatbot.py` / `py/evaluate_chatbot.py`:
 
-1. Đặt tên, bật/tắt trợ lý, chọn ngưỡng nhận diện và câu trả lời khi chưa biết.
-2. Thêm/sửa kho kiến thức: tiêu đề, tối đa 12 cách hỏi (mỗi dòng một cách) và câu trả lời.
-   Chỉ đưa vào đây nội dung được phép chia sẻ cho mọi tài khoản.
-3. Bấm **Lưu kiến thức → Huấn luyện**. Bản biên soạn mới, kể cả mục đã tắt/xóa,
-   chỉ áp dụng cho chat khi huấn luyện thành công. Khi huấn luyện lỗi, bản cũ tiếp tục chạy.
-4. Dùng **Thử câu hỏi** để kiểm tra câu trả lời, chủ đề khớp, độ tương đồng và phiên bản.
-   Thử nghiệm này không ghi vào lịch sử chat. Độ tương đồng không phải xác suất đúng.
-5. **Xuất kho JSON** để sao lưu kiến thức hoặc **Nhập thêm JSON** để bổ sung. Nhập
-   thêm từ chối tiêu đề trùng và không thay thế dữ liệu hiện có. Tối đa 300 mục và 8 MB/tệp.
-   Tệp dùng định dạng `{"documents":[{"title":"...","questions":["..."],"answer":"...","enabled":true}]}`.
+1. Đặt tên, bật/tắt trợ lý, chọn ngưỡng nhận diện (`0.35–0.95`) và câu trả lời khi chưa biết (`/api/support/ai/settings`).
+2. Thêm/sửa kho kiến thức (`/api/support/ai/knowledge` hoặc đồng bộ từ `assets/support_knowledge.json`):
+   tiêu đề, tối đa 12 cách hỏi và câu trả lời. Chỉ đưa vào nội dung được phép chia sẻ cho mọi tài khoản.
+3. **Huấn luyện ứng viên & kiểm định trước kích hoạt** (`python py/train_chatbot.py` hoặc `/api/support/ai/candidates/*`):
+   - Tự động bỏ qua nếu fingerprint dữ liệu không đổi (dùng `--force` khi cần ép chạy lại).
+   - Tạo bản ứng viên riêng (`support_ai_candidates`), đánh giá Leave-One-Out và đối chiếu với mô hình đang chạy trên **2 bộ kiểm thử độc lập** (`data/validation/support_intents_followup.json` và `data/validation/support_facts_privacy.json`).
+   - Giữ nguyên `active_model` nếu phát hiện rò rỉ dữ liệu kiểm thử hoặc hồi quy câu trả lời.
+4. **Học có kiểm soát từ góp ý người dùng** (`/api/support/ai/feedback`, `py/support_feedback.py`):
+   - Người dùng có thể bấm **Hữu ích / Chưa sát** kèm ghi chú ngắn dưới mỗi câu trả lời AI.
+   - Hệ thống tự động che thông tin nhạy cảm (SĐT, email, biển số xe, CCCD, mật khẩu/token) trước khi lưu hàng đợi duyệt; hội thoại và góp ý thô **không bao giờ tự động đưa vào huấn luyện**.
+   - Chỉ khi quản trị viên biên tập sạch và bấm duyệt (`python py/train_chatbot.py --list-feedback` / `--approve-feedback` hoặc `/api/support/ai/feedback/<id>/review`), cách hỏi mới được gắn vào kho kiến thức để tạo ứng viên.
+5. **Xuất / Nhập kho JSON** (`/api/support/ai/knowledge/export`, `/import`): tối đa 300 mục và 8 MB/tệp,
+   định dạng `{"documents":[{"title":"...","questions":["..."],"answer":"...","enabled":true}]}`.
 
-Chatbot dùng TF-IDF với đặc trưng từ, cặp từ và ký tự để so khớp cách hỏi tiếng Việt
-(có/không dấu). Nó trả lại câu trả lời đã kiểm duyệt; khi điểm thấp hoặc hai chủ đề
-quá gần nhau, nó dùng lời nhắc làm rõ/liên hệ đội ngũ. Đây là **chatbot theo kho kiến
-thức**, chưa phải mô hình ngôn ngữ lớn có khả năng trò chuyện tổng quát hay suy luận
-như ChatGPT. Thêm nhiều cách hỏi thực tế và thử lại sau mỗi lần huấn luyện để cải thiện.
-Các yêu cầu như “nói rõ hơn” có thể dùng lại câu hỏi trước của chính người dùng.
+Chatbot dùng TF-IDF (`tfidf-v1`) với đặc trưng từ, cặp từ và ký tự để so khớp cách hỏi tiếng Việt
+(có/không dấu). Khi hai chủ đề cùng vượt ngưỡng nhưng điểm sát nhau, trợ lý hỏi làm rõ hai chủ đề cụ thể
+(người dùng có thể chọn `Mục 1` / `Mục 2` hoặc tên chủ đề ở lượt tiếp theo). Hỗ trợ nối ngữ cảnh nhiều lượt
+cho câu yêu cầu giải thích lại (“nói rõ hơn”, “giải thích rõ hơn”), chuyển chủ đề (“còn xe vào thì sao?”),
+lọc tiếp chỗ trống theo khu/loại xe và bổ sung thông tin tính phí.
 
 **Tra cứu chỗ trống hiện tại:** các câu như “bãi xe còn đang trống bao nhiêu”,
 “còn mấy chỗ đỗ”, “bãi còn chỗ không” hoặc “khu A còn bao nhiêu chỗ” được nhận diện
@@ -250,7 +252,7 @@ không đồng nghĩa mã hóa dữ liệu hoặc ngăn người quản lý máy
 
 Các bảng được tạo tự động khi khởi động. Kiểm thử hỗ trợ và huấn luyện dùng SQLite
 riêng, bao gồm kiểm tra chặn kết nối mạng; chạy `python -m unittest discover -s tests -p "test_support*.py" -v`.
-Việc bỏ API AI áp dụng cho chatbot; cấu hình API nhận diện biển số là chức năng riêng.
+Cả trợ lý AI nội bộ và luồng nhận diện biển số đều chạy hoàn toàn cục bộ trên máy chủ, không gửi ảnh hay dữ liệu ra dịch vụ bên ngoài.
 
 **Nhận diện bằng camera (admin / nhân viên):**
 Giao diện gồm hai cột: bên trái hiển thị camera / ảnh cùng nút bật tắt, chọn thiết bị và tải ảnh; bên phải có hai nút **Camera / Tải ảnh**, ghi chú, biển số, loại xe, vị trí và xác nhận. Trên màn hình nhỏ, hai cột xếp dọc.
@@ -262,7 +264,7 @@ Giao diện gồm hai cột: bên trái hiển thị camera / ảnh cùng nút b
 
 Nút **Bắt đầu** chuyển thành **Dừng** khi mở camera; bấm lại để dừng. Nút **Chụp** bên cạnh giữ đúng khung hình tại thời điểm bấm, dừng camera và nhận diện với cấu hình ảnh tĩnh. Ảnh chụp giữ tối đa 1920 px cạnh dài; quét trực tiếp dùng tối đa 1280 px. Nếu đang có một lượt OCR, ảnh vừa chụp chờ lượt đó kết thúc để tránh gửi chồng yêu cầu. Hệ thống nhớ thiết bị riêng cho chiều vào và ra. Kết quả chưa đủ tin cậy cần sửa và bấm **Cập nhật biển số** trước khi xác nhận. Camera tự tắt khi nhận được kết quả ổn định, rời trang hoặc chuyển sang Tải ảnh; chỉ ghi nhận xe khi xác nhận.
 
-Tốc độ quét phụ thuộc CPU và chất lượng ảnh. Bộ dò vùng biển số ưu tiên bố cục dòng ký tự, giữ cả ảnh gốc và ảnh tăng tương phản. Camera không chạy OCR toàn ảnh khi không tìm được vùng biển số; các dòng rõ được đọc trực tiếp để bỏ qua bước dò chữ tốn thời gian. Giữa hai lượt xử lý là khoảng nghỉ 80 ms, mỗi camera chỉ có một yêu cầu đang chạy. Nút Chụp không tự bật API nhận diện đám mây; vẫn cần `PLATE_API_CAMERA=1` nếu muốn gửi ảnh camera tới dịch vụ đã cấu hình.
+Tốc độ quét phụ thuộc CPU và chất lượng ảnh. Bộ dò vùng biển số ưu tiên bố cục dòng ký tự, giữ cả ảnh gốc và ảnh tăng tương phản. Camera không chạy OCR toàn ảnh khi không tìm được vùng biển số; các dòng rõ được đọc trực tiếp để bỏ qua bước dò chữ tốn thời gian. Giữa hai lượt xử lý là khoảng nghỉ 80 ms, mỗi camera chỉ có một yêu cầu đang chạy.
 
 **Nhận diện từ ảnh:** nhấn **Tải ảnh**, chọn file ở cột trái để xem trước, rồi bấm **Nhận diện ảnh**. Kiểm tra kết quả ở cột phải và xác nhận. Với cả hai hình thức, khi xe vào cần chọn loại xe và một vị trí trống (trừ chế độ gán vị trí tự động).
 
@@ -327,7 +329,7 @@ python -m unittest discover -s tests -v
 node --test tests/gate_camera.test.js tests/parking_ui.test.js tests/history_filter.test.js
 ```
 
-## 6. Nhận diện nhanh và API hỗ trợ
+## 6. Nhận diện biển số cục bộ và cấu hình mô hình
 
 **Camera:** cắt vùng biển bằng YOLO/contour, chuẩn hóa vùng đọc tối đa 480 px, tìm
 một hoặc hai dòng ký tự rồi gọi trực tiếp bộ nhận dạng EasyOCR khi có thể. Nếu
@@ -343,42 +345,21 @@ sự đồng thuận và độ tin cậy. Chấp nhận biển một hoặc hai 
 chữ. Không tự thêm các chữ số đã mất. Ảnh cháy sáng hoặc nhòe nặng vẫn có thể cần
 chụp lại hoặc sửa biển thủ công.
 
-**API tùy chọn:** đã tích hợp [Plate Recognizer Snapshot](https://api.platerecognizer.com/v1/api-reference/).
-Mặc định chạy trên máy. Muốn dùng API, tạo token ở nhà cung cấp và đặt trong môi
-trường của máy chạy Flask trước khi khởi động. Ví dụ PowerShell:
-
-```powershell
-$env:PLATE_API_TOKEN = 'token-cua-ban'
-$env:PLATE_API_MODE = 'fallback'
-$env:PLATE_API_CAMERA = '1'
-.\run.bat
-```
-
-Cấu hình này cho phép gửi ảnh/khung camera lên nhà cung cấp khi OCR trên máy chưa
-đủ tốt. Chi phí và hạn mức phụ thuộc tài khoản API. Không đưa token vào mã nguồn
-hoặc JavaScript; không cần gửi token trong cuộc trò chuyện.
+**Tuân thủ dữ liệu cá nhân:** toàn bộ quá trình phát hiện vùng biển số (YOLOv8 / OpenCV)
+và đọc ký tự (EasyOCR) được thực hiện **100% cục bộ trên máy chủ**, tuyệt đối không gửi
+ảnh biển số hay khung hình camera lên dịch vụ OCR bên ngoài.
 
 | Biến môi trường | Mặc định | Ý nghĩa |
 |---|---|---|
-| `PLATE_API_TOKEN` | Trống | Không có token thì chỉ dùng OCR trên máy |
-| `PLATE_API_MODE` | `fallback` | `fallback`: OCR yếu mới gọi API; `first`: ưu tiên API; `off`: tắt API |
-| `PLATE_API_CAMERA` | `0` | Đặt `1` để cho phép API với khung camera |
-| `PLATE_API_REGIONS` | `vn` | Gợi ý quốc gia cho API |
-| `PLATE_API_MIN_SCORE` | `0.8` | Chỉ nhận kết quả API đủ tin cậy và đúng định dạng |
-| `PLATE_API_TIMEOUT` | `5` | Số giây chờ dịch vụ (giới hạn 0,5–30 giây) |
-| `PLATE_API_URL` | Snapshot Cloud | Có thể trỏ tới máy chủ Snapshot SDK riêng |
 | `PLATE_GPU` | `auto` | EasyOCR tự dùng CUDA nếu có; `0` ép chạy CPU |
 | `PLATE_DETECTOR` | `auto` | Đặt `contour` để tắt YOLO |
 | `PLATE_YOLO_MODEL` | `cache/yolo/plate_yolov8n.pt` | Thay bằng mô hình phát hiện biển số đã huấn luyện riêng |
 | `PLATE_YOLO_CONF` | `0.25` | Ngưỡng phát hiện vùng biển số |
 
-Camera gọi API cách nhau ít nhất 3 giây. Khi lỗi mạng, sai token hoặc hết hạn mức,
-hệ thống tạm ngừng gọi API (60 giây; 300 giây với lỗi xác thực) và tiếp tục OCR
-trên máy. Không gửi chồng yêu cầu OCR vào model dùng chung. Việc ghi nhận xe vẫn
+Hệ thống khóa đồng bộ không gửi chồng yêu cầu OCR vào model dùng chung. Việc ghi nhận xe vẫn
 cần người dùng bấm Xác nhận; không dùng so khớp gần đúng để tự cho xe ra.
 
-**Đo lại trên máy của bạn** (model thật, ảnh giả lập, không đụng dữ liệu bãi xe và
-không gọi API):
+**Đo lại trên máy của bạn** (model thật, ảnh giả lập, không đụng dữ liệu bãi xe):
 
 ```powershell
 python tests/benchmark_plate.py --repeat 2 --output cache/tmp/plate-benchmark.json

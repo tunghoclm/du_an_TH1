@@ -22,6 +22,10 @@
     const payButton = $('pay-button');
     const tokenInput = $('gate-token');
     const checkedPlate = $('checked-plate');
+    const manualFallbackInput = $('manual-fallback-input');
+    const manualReasonInput = $('manual-reason');
+    const manualPanel = $('manual-panel');
+    const plateInput = $('plate');
     const cameraUrl = form.dataset.cameraUrl;
     const storageKey = 'smart-parking-camera-' + form.dataset.direction;
     const defaultDevice = () => (select?.dataset?.defaultDevice || '').trim();
@@ -105,11 +109,15 @@
         $('camera-capture-label').textContent = capturing ? 'Đang đọc…' : 'Chụp';
         select.disabled = opening || capturing;
         refreshButton.disabled = opening || capturing;
+        const isManual = source() === 'manual';
         recognizeButton.disabled = scanning || capturing;
-        recognizeButton.hidden = !hasPreview;
-        recognizeButton.textContent = 'Cập nhật biển số';
+        recognizeButton.hidden = !hasPreview && !isManual;
+        recognizeButton.textContent = isManual ? 'Đối chiếu thủ công' : 'Cập nhật biển số';
         imageRecognizeButton.disabled = scanning || capturing || !image.files.length;
-        const disableConfirm = scanning || capturing || !canConfirm || image.files.length > 0 || !syncSlotOptions();
+        const reasonOk = !isManual || ((manualReasonInput?.value || '').trim().length >= 3);
+        const norm = s => (s || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const plateMatch = !isManual || (norm(plateInput?.value) === norm(checkedPlate?.value) && norm(checkedPlate?.value).length >= 4);
+        const disableConfirm = scanning || capturing || !canConfirm || image.files.length > 0 || !syncSlotOptions() || !reasonOk || !plateMatch;
         confirmButton.disabled = disableConfirm;
         if (payButton) payButton.disabled = disableConfirm;
         const plate = $('plate');
@@ -470,14 +478,21 @@
         } finally { updateControls(); }
     }
     function syncSource() {
-        const useCamera = source() === 'camera';
-        $('upload-panel').hidden = useCamera;
+        const cur = source();
+        const useCamera = cur === 'camera';
+        const useUpload = cur === 'upload';
+        const useManual = cur === 'manual';
+        $('upload-panel').hidden = !useUpload;
         $('camera-controls').hidden = !useCamera;
         status.hidden = !useCamera;
-        $('media-source-label').textContent = useCamera ? 'Camera' : 'Ảnh tải lên';
+        if (manualPanel) manualPanel.hidden = !useManual;
+        if (manualFallbackInput) manualFallbackInput.value = useManual ? '1' : '0';
+        if (manualReasonInput) manualReasonInput.disabled = !useManual;
+        $('media-source-label').textContent = useCamera ? 'Camera' : (useUpload ? 'Ảnh tải lên' : 'Nhập tay dự phòng');
         sourceButtons.forEach(button => {
-            const active = button.dataset.source === source();
+            const active = button.dataset.source === cur;
             button.classList.toggle('active', active);
+            button.classList.toggle('selected', active);
             button.setAttribute('aria-pressed', String(active));
         });
         showPreview();
@@ -489,8 +504,41 @@
         clearCapturePreview();
         image.value = '';
         clearUploadPreview();
+        if (source() === 'manual') {
+            if (tokenInput) tokenInput.value = '';
+            acceptedPreviewUrl = '';
+            hasPreview = false;
+            canConfirm = false;
+        }
         syncSource();
         if (source() === 'camera') void refreshCameras(remembered());
+    }
+    if (manualReasonInput) {
+        manualReasonInput.addEventListener('input', () => { updateControls(); });
+    }
+    if (plateInput) {
+        plateInput.addEventListener('input', () => {
+            if (source() === 'manual') updateControls();
+        });
+    }
+    if (manualPanel && typeof manualPanel.querySelectorAll === 'function') {
+        manualPanel.querySelectorAll('[data-manual-reason-chip]').forEach(chip => {
+            chip.addEventListener('click', () => {
+                const val = chip.dataset.manualReasonChip || '';
+                manualPanel.querySelectorAll('[data-manual-reason-chip]').forEach(c => {
+                    c.classList.toggle('is-selected', c === chip);
+                });
+                if (manualReasonInput) {
+                    if (val === 'Lý do khác') {
+                        manualReasonInput.value = '';
+                        manualReasonInput.focus();
+                    } else {
+                        manualReasonInput.value = val;
+                    }
+                }
+                updateControls();
+            });
+        });
     }
     sourceSelect.addEventListener('change', changeSource);
     form.addEventListener('change', event => { if (event.target?.id === 'vehicle_type_id') updateControls(); });

@@ -270,8 +270,8 @@ class ParkingManagementTests(unittest.TestCase):
         self.assertIn('51F-11111', response.text)
         for plate in ('51F-22222', '51F-33333', '51F-44444', '51F-55555'):
             self.assertNotIn(plate, response.text)
-        self.assertIn('Chọn khung giờ', response.text)
-        self.assertNotIn('name="time_field"', response.text)
+        self.assertIn('data-kv-time-filter', response.text)
+        self.assertIn('name="time_field"', response.text)
 
     def test_history_filters_exit_time_including_final_minute_and_deleted_records(self):
         self.history_samples()
@@ -402,14 +402,14 @@ class ParkingManagementTests(unittest.TestCase):
                 if attrs.get('id'):
                     self.nodes[attrs['id']] = attrs
 
-        for query, active in [('', False), ('?time_from=05:00&time_to=12:59', True)]:
+        for query, active in [('', False), ('?range=custom&from=2026-10-19T05:00:00&to=2026-10-19T12:59:59', True)]:
             response = self.client.get('/history' + query)
             controls = Controls()
             controls.feed(response.text)
-            self.assertNotIn('time-field', controls.nodes)
-            self.assertNotIn('Chọn nhanh khung giờ', response.text)
-            self.assertEqual('hidden' in controls.nodes['history-time-fields'], not active)
-            self.assertEqual('disabled' in controls.nodes['time-from'], not active)
+            self.assertIn('history-custom-dates', controls.nodes)
+            self.assertIn('history-from', controls.nodes)
+            self.assertEqual('hidden' in controls.nodes['history-custom-dates'], not active)
+            self.assertEqual('required' in controls.nodes['history-from'], active)
 
     def test_parking_excel_export_template_and_import(self):
         import io

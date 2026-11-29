@@ -71,6 +71,11 @@ def parse_interval(text):
 def _fee_question(text):
     has_interval = RANGE.search(fold(text)) is not None
     text = normalize(text)
+    if not has_interval and any(
+        contains(text, phrase)
+        for phrase in ('hoa don', 'phieu thu', 'csv', 'excel', 'pdf', 'thong ke', 'bao cao', 'doanh thu', 'cau hinh', 'o dau')
+    ):
+        return False
     explicit_price = any(contains(text, word) for word in ('phi', 'tien', 'gia', 'het bao nhieu', 'ton bao nhieu'))
     if is_availability_question(text) and not explicit_price:
         return False

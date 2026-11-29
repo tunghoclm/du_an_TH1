@@ -88,16 +88,6 @@ class PlateLiveTests(unittest.TestCase):
             p.recognize_plate_live('capture.jpg',accurate=True)
         run.assert_called_once_with('capture.jpg',fast=False,camera=True)
 
-    def test_accurate_camera_capture_does_not_enable_cloud_uploads(self):
-        p = self.recognition
-        frame = np.zeros((80,200,3),np.uint8)
-        candidate = p._Cand('',0,frame,None,[])
-        with patch.dict('os.environ',{'PLATE_API_MODE':'first','PLATE_API_CAMERA':'0','PLATE_API_TOKEN':'test-only'}), \
-                patch.object(p.cv2,'imread',return_value=frame), patch.object(p,'_local',return_value=candidate), \
-                patch.object(p,'_recognize_api') as remote:
-            p._run('capture.jpg',fast=False,camera=True)
-        remote.assert_not_called()
-
     def test_live_bounds_crop_attempts_instead_of_full_frame_retries(self):
         p = self.recognition
         frame = np.zeros((720, 1280, 3), np.uint8)
@@ -128,34 +118,6 @@ class PlateLiveTests(unittest.TestCase):
         self.assertEqual(result.rect, recovered_rect)
         self.assertEqual(result.text, '15-P103737')
 
-    def test_api_off_never_invokes_network_even_for_uncertain_plate(self):
-        p = self.recognition
-        frame = np.zeros((80, 200, 3), np.uint8)
-        uncertain = p._Cand('', 0, frame, None, [])
-        with patch.dict('os.environ', {'PLATE_API_MODE': 'off', 'PLATE_API_TOKEN': 'test-only'}), \
-                patch.object(p.cv2, 'imread', return_value=frame), \
-                patch.object(p, '_local', return_value=uncertain), patch.object(p.plate_api, 'recognize') as api:
-            p._run('frame.jpg')
-        api.assert_not_called()
-
-    def test_cloud_only_replaces_local_result_when_valid_and_confident(self):
-        p = self.recognition
-        frame = np.zeros((80, 200, 3), np.uint8)
-        with patch.dict('os.environ', {'PLATE_API_TOKEN': 'test-only', 'PLATE_API_MODE': 'fallback'}), \
-                patch.object(p.plate_api, 'recognize', return_value=('51f12345', (10, 10, 100, 40), 0.3)):
-            self.assertIsNone(p._recognize_api(frame, 'frame.jpg'))
-        with patch.dict('os.environ', {'PLATE_API_TOKEN': 'test-only', 'PLATE_API_MODE': 'fallback'}), \
-                patch.object(p.plate_api, 'recognize', return_value=('51f12345', (10, 10, 100, 40), 0.95)):
-            result = p._recognize_api(frame, 'frame.jpg')
-        self.assertEqual((result.text, result.engine), ('51F-12345', 'plate-recognizer'))
-
-    def test_camera_cloud_requires_explicit_enable(self):
-        p = self.recognition
-        with patch.dict('os.environ', {'PLATE_API_TOKEN': 'test-only', 'PLATE_API_CAMERA': '0'}), \
-                patch.object(p.plate_api, 'recognize') as api:
-            self.assertIsNone(p._recognize_api(np.zeros((80, 200, 3), np.uint8), 'frame.jpg', fast=True))
-        api.assert_not_called()
-
     def test_partial_row_detection_falls_back_to_complete_border(self):
         p = self.recognition
         frame = np.zeros((720, 1280, 3), np.uint8)
@@ -170,16 +132,19 @@ class PlateLiveTests(unittest.TestCase):
         self.assertEqual(result.text, '15-P103737')
         self.assertEqual(result.rect, plate_rect)
 
-    def test_api_first_attempts_cloud_only_once_when_no_plate_returned(self):
+    def test_run_executes_purely_locally_without_cloud_adapter(self):
         p = self.recognition
+        self.assertFalse(hasattr(p, 'plate_api'))
+        self.assertFalse(hasattr(p, '_recognize_api'))
         frame = np.zeros((80, 200, 3), np.uint8)
-        uncertain = p._Cand('', 0, frame, None, [])
-        with patch.dict('os.environ', {'PLATE_API_MODE': 'first'}), \
-                patch.object(p.cv2, 'imread', return_value=frame), \
-                patch.object(p, '_local', return_value=uncertain), \
-                patch.object(p, '_recognize_api', return_value=None) as api:
-            p._run('frame.jpg')
-        api.assert_called_once()
+        local_cand = p._Cand('51F-12345', 0.91, frame, (5, 5, 100, 40), ['51F12345'])
+        with patch.object(p.cv2, 'imread', return_value=frame), \
+                patch.object(p, '_local', return_value=local_cand) as local_fn:
+            result, out_img, elapsed_ms = p._run('frame.jpg', fast=False, camera=False)
+        local_fn.assert_called_once_with(frame, False)
+        self.assertEqual(result.text, '51F-12345')
+        self.assertIs(out_img, frame)
+        self.assertGreaterEqual(elapsed_ms, 0)
 
 
 if __name__ == '__main__':
