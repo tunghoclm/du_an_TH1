@@ -58,10 +58,13 @@
         </div>
         <fieldset class="invoice-time-filter" aria-label="Thời gian ra bãi">
           <legend>Thời gian</legend>
+          {% set is_custom = (filters.range == 'custom') %}
+          {% set is_quick = not is_custom %}
+          {% set is_hms = is_quick and (filters.time_from or filters.time_to) %}
           <input type="hidden" id="invoice-range" name="range" value="{{ filters.range }}">
           <div class="invoice-time-choice">
-            <input type="radio" id="invoice-time-quick" name="time_mode" value="quick" aria-label="Chọn thời gian nhanh"{% if filters.range != 'custom' %} checked{% endif %}>
-            <button type="button" class="invoice-time-trigger{% if filters.range != 'custom' %} is-selected{% endif %}" id="invoice-period-toggle" popovertarget="invoice-period-popover" aria-haspopup="dialog" aria-expanded="false" aria-controls="invoice-period-popover"><span>{{ period_label }}</span>{{ icon('right',16) }}</button>
+            <input type="radio" id="invoice-time-quick" name="time_mode" value="quick" aria-label="Chọn thời gian nhanh"{% if is_quick %} checked{% endif %}>
+            <button type="button" class="invoice-time-trigger{% if is_quick %} is-selected{% endif %}" id="invoice-period-toggle" popovertarget="invoice-period-popover" aria-haspopup="dialog" aria-expanded="false" aria-controls="invoice-period-popover"><span>{{ period_label }}</span>{{ icon('right',16) }}</button>
           </div>
           <section class="invoice-period-popover" id="invoice-period-popover" popover="auto" role="dialog" aria-label="Chọn khoảng thời gian">
             <div class="invoice-period-grid">
@@ -71,13 +74,21 @@
             </div>
             <div class="invoice-period-footer"><button type="submit" name="range_choice" value="today" data-invoice-period="today">Đặt về mặc định</button></div>
           </section>
-          <div class="invoice-time-choice">
-            <input type="radio" id="invoice-time-custom" name="time_mode" value="custom" aria-label="Chọn khoảng thời gian riêng"{% if filters.range == 'custom' %} checked{% endif %}>
-            <button type="button" class="invoice-time-trigger invoice-time-custom-trigger{% if filters.range == 'custom' %} is-selected{% endif %}" id="invoice-custom-toggle" aria-expanded="{{ 'true' if filters.range == 'custom' else 'false' }}" aria-controls="invoice-custom-dates"><span>Lựa chọn khác</span>{{ icon('calendar',17) }}</button>
+          <div class="invoice-time-choice" id="invoice-hms-row"{% if is_custom %} hidden{% endif %}>
+            <input type="checkbox" id="invoice-time-hms" aria-label="Lọc thêm theo giờ/phút/giây"{% if is_hms %} checked{% endif %}{% if is_custom %} disabled{% endif %}>
+            <button type="button" class="invoice-time-trigger invoice-time-custom-trigger{% if is_hms %} is-selected{% endif %}" id="invoice-hms-toggle" aria-expanded="{{ 'true' if is_hms else 'false' }}" aria-controls="invoice-hms-fields"><span>Theo giờ / phút / giây</span><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></button>
           </div>
-          <div class="invoice-custom-dates" id="invoice-custom-dates"{% if filters.range != 'custom' %} hidden{% endif %}>
-            <label for="invoice-from">Từ ngày giờ</label><input type="datetime-local" id="invoice-from" name="from" value="{{ custom_from }}"{% if filters.range == 'custom' %} required{% endif %}>
-            <label for="invoice-to">Đến ngày giờ</label><input type="datetime-local" id="invoice-to" name="to" value="{{ custom_to }}"{% if filters.range == 'custom' %} required{% endif %}>
+          <div class="invoice-custom-dates" id="invoice-hms-fields"{% if not is_hms %} hidden{% endif %}>
+            <label for="invoice-time-from">Từ giờ (giờ:phút:giây)</label><input type="time" step="1" id="invoice-time-from" name="time_from" value="{{ filters.time_from }}"{% if not is_hms %} disabled{% endif %}>
+            <label for="invoice-time-to">Đến giờ (giờ:phút:giây)</label><input type="time" step="1" id="invoice-time-to" name="time_to" value="{{ filters.time_to }}"{% if not is_hms %} disabled{% endif %}>
+          </div>
+          <div class="invoice-time-choice">
+            <input type="radio" id="invoice-time-custom" name="time_mode" value="custom" aria-label="Chọn khoảng thời gian riêng"{% if is_custom %} checked{% endif %}>
+            <button type="button" class="invoice-time-trigger invoice-time-custom-trigger{% if is_custom %} is-selected{% endif %}" id="invoice-custom-toggle" aria-expanded="{{ 'true' if is_custom else 'false' }}" aria-controls="invoice-custom-dates"><span>Lựa chọn khác</span>{{ icon('calendar',17) }}</button>
+          </div>
+          <div class="invoice-custom-dates" id="invoice-custom-dates"{% if not is_custom %} hidden{% endif %}>
+            <label for="invoice-from">Từ ngày giờ (giờ:phút:giây)</label><input type="datetime-local" step="1" id="invoice-from" name="from" value="{{ custom_from }}"{% if is_custom %} required{% endif %}>
+            <label for="invoice-to">Đến ngày giờ (giờ:phút:giây)</label><input type="datetime-local" step="1" id="invoice-to" name="to" value="{{ custom_to }}"{% if is_custom %} required{% endif %}>
           </div>
         </fieldset>
         <div class="invoice-filter-group">

@@ -1085,7 +1085,29 @@
       if (createBtn) createBtn.click();
     });
   }
-  applyParkingFilters();
+  (function applyInitialQueryFromUrl() {
+    var params = new URLSearchParams(window.location.search);
+    var slotParam = (params.get('slot') || '').trim();
+    var areaParam = (params.get('area') || '').trim();
+    var qParam = (params.get('q') || '').trim();
+
+    if (areaParam) {
+      var areaRadio = document.querySelector('input[name="kv_area_filter"][value="' + areaParam.replace(/"/g, '\\"') + '"]');
+      if (areaRadio) areaRadio.checked = true;
+    }
+    if (searchInput && (slotParam || qParam)) {
+      searchInput.value = slotParam || qParam;
+    }
+    applyParkingFilters();
+
+    if (slotParam) {
+      var targetRow = document.querySelector('.kv-slot-row[data-slot-row="' + slotParam.replace(/"/g, '\\"') + '"]');
+      if (targetRow && !targetRow.hidden) {
+        targetRow.click();
+        targetRow.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  })();
   if (helpBtn && helpPop) {
     helpBtn.addEventListener('click', function (e) {
       e.stopPropagation();

@@ -1,4 +1,7 @@
 <div class="gate-result-box">
+  {% if manual_fallback and mode in ('entry', 'exit') %}
+    <div class="manual-fallback-badge">Đối chiếu thủ công (không có ảnh)</div>
+  {% endif %}
   {% if gate_error %}
     <div class="flash error" style="margin:0;">
       <span>{{ gate_error }}</span>

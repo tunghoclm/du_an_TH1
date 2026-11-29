@@ -7,10 +7,14 @@
   var filterToggle = document.getElementById('invoice-filter-toggle');
   var sidebar = document.getElementById('invoice-filter-sidebar');
   var quickRadio = document.getElementById('invoice-time-quick');
+  var hmsRow = document.getElementById('invoice-hms-row');
+  var hmsCheckbox = document.getElementById('invoice-time-hms');
   var customRadio = document.getElementById('invoice-time-custom');
   var quickButton = document.getElementById('invoice-period-toggle');
+  var hmsBtn = document.getElementById('invoice-hms-toggle');
   var customButton = document.getElementById('invoice-custom-toggle');
   var periodPopover = document.getElementById('invoice-period-popover');
+  var hmsFields = document.getElementById('invoice-hms-fields');
   var quickRange = range.value === 'custom' ? 'today' : range.value;
   var paymentPicker = document.getElementById('invoice-method-picker');
   var paymentMethod = document.getElementById('invoice-payment-method');
@@ -33,18 +37,34 @@
     });
   });
 
-  function setTimeMode(custom) {
-    quickRadio.checked = !custom;
-    customRadio.checked = custom;
-    range.value = custom ? 'custom' : quickRange;
-    dates.hidden = !custom;
+  function syncHms(isCustom) {
+    var active = !isCustom && Boolean(hmsCheckbox && hmsCheckbox.checked);
+    if (hmsRow) hmsRow.hidden = isCustom;
+    if (hmsCheckbox) hmsCheckbox.disabled = isCustom;
+    if (hmsFields) {
+      hmsFields.hidden = !active;
+      hmsFields.querySelectorAll('input').forEach(function (input) { input.disabled = !active; });
+    }
+    if (hmsBtn) {
+      hmsBtn.classList.toggle('is-selected', active);
+      hmsBtn.setAttribute('aria-expanded', String(active));
+    }
+  }
+  function setTimeMode(mode) {
+    var isCustom = mode === true || mode === 'custom';
+    var isQuick = !isCustom;
+    quickRadio.checked = isQuick;
+    customRadio.checked = isCustom;
+    range.value = isCustom ? 'custom' : quickRange;
+    dates.hidden = !isCustom;
     dates.querySelectorAll('input').forEach(function (input) {
-      input.required = custom;
-      input.disabled = !custom;
+      input.required = isCustom;
+      input.disabled = !isCustom;
     });
-    quickButton.classList.toggle('is-selected', !custom);
-    customButton.classList.toggle('is-selected', custom);
-    customButton.setAttribute('aria-expanded', String(custom));
+    quickButton.classList.toggle('is-selected', isQuick);
+    customButton.classList.toggle('is-selected', isCustom);
+    customButton.setAttribute('aria-expanded', String(isCustom));
+    syncHms(isCustom);
   }
   function closePeriods() {
     if (periodPopover.matches(':popover-open')) periodPopover.hidePopover();
@@ -96,7 +116,19 @@
       form.requestSubmit();
     });
   });
-  setTimeMode(customRadio.checked);
+  function toggleHms(fromButton) {
+    if (!hmsCheckbox) return;
+    if (fromButton) hmsCheckbox.checked = !hmsCheckbox.checked;
+    setTimeMode('quick');
+    closePeriods();
+    if (hmsCheckbox.checked && hmsFields) {
+      var firstTime = hmsFields.querySelector('input');
+      if (firstTime) firstTime.focus();
+    }
+  }
+  if (hmsCheckbox) hmsCheckbox.addEventListener('change', function () { toggleHms(false); });
+  if (hmsBtn) hmsBtn.addEventListener('click', function () { toggleHms(true); });
+  setTimeMode(customRadio.checked ? 'custom' : 'quick');
   window.addEventListener('resize', positionPeriods);
   window.addEventListener('scroll', positionPeriods, true);
   document.querySelectorAll('[data-invoice-auto-submit]').forEach(function (input) {

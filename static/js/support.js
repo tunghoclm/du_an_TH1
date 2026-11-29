@@ -166,12 +166,89 @@
   }
   function atBottom() { return messageArea.scrollHeight - messageArea.scrollTop - messageArea.clientHeight < 80; }
   function bottom() { messageArea.scrollTop = messageArea.scrollHeight; newButton.hidden = true; markRead(); }
+
+  function buildFeedbackBar(message) {
+    const wrap = node('div','support-feedback');
+    const bar = node('div','support-feedback-actions');
+    const helpfulBtn = node('button','support-fb-btn','Hữu ích');
+    helpfulBtn.type = 'button';
+    const unhelpfulBtn = node('button','support-fb-btn','Chưa sát');
+    unhelpfulBtn.type = 'button';
+    const statusLabel = node('span','support-fb-status');
+    const noteBox = node('div','support-fb-note');
+    noteBox.hidden = true;
+    const noteInput = node('input','support-fb-input');
+    noteInput.type = 'text';
+    noteInput.maxLength = 500;
+    noteInput.placeholder = 'Góp ý ngắn (không ghi mật khẩu/biển số)…';
+    const noteSend = node('button','support-fb-send','Gửi');
+    noteSend.type = 'button';
+    noteBox.append(noteInput, noteSend);
+
+    function paint(fb) {
+      const rating = fb && fb.rating;
+      helpfulBtn.classList.toggle('is-active', rating === 'helpful');
+      unhelpfulBtn.classList.toggle('is-active', rating === 'unhelpful');
+      statusLabel.textContent = rating ? (fb.status === 'approved' ? 'Đã duyệt' : 'Đã ghi nhận') : '';
+      if (fb && fb.status === 'approved') {
+        helpfulBtn.disabled = true;
+        unhelpfulBtn.disabled = true;
+        noteBox.hidden = true;
+      }
+    }
+    paint(message.feedback);
+
+    async function sendFeedback(rating, noteText) {
+      helpfulBtn.disabled = true;
+      unhelpfulBtn.disabled = true;
+      noteSend.disabled = true;
+      showError('');
+      try {
+        const res = await api('/ai/feedback',{turn_id:message.turn_id,rating:rating,note:noteText || ''});
+        message.feedback = {rating:res.feedback.rating,status:res.feedback.status};
+        noteBox.hidden = true;
+        paint(message.feedback);
+      } catch (error) {
+        showError(error.message);
+      } finally {
+        if (!message.feedback || message.feedback.status !== 'approved') {
+          helpfulBtn.disabled = false;
+          unhelpfulBtn.disabled = false;
+        }
+        noteSend.disabled = false;
+      }
+    }
+
+    helpfulBtn.addEventListener('click', () => { noteBox.hidden = true; sendFeedback('helpful',''); });
+    unhelpfulBtn.addEventListener('click', () => {
+      if (noteBox.hidden) { noteBox.hidden = false; noteInput.focus({preventScroll:true}); }
+      else { sendFeedback('unhelpful', noteInput.value.trim()); }
+    });
+    noteSend.addEventListener('click', () => sendFeedback('unhelpful', noteInput.value.trim()));
+    noteInput.addEventListener('keydown', e => {
+      if (e.key === 'Enter') { e.preventDefault(); sendFeedback('unhelpful', noteInput.value.trim()); }
+    });
+
+    bar.append(helpfulBtn, unhelpfulBtn, statusLabel);
+    wrap.append(bar, noteBox);
+    wrap._syncFeedback = paint;
+    return wrap;
+  }
+
   function messageNode(message) {
     const row = node('div','support-message' + (message.mine ? ' mine' : ''));
     row.dataset.messageId = message.id;
     if (!message.mine) row.append(node('span','support-message-sender',state.kind === 'ai' ? 'Trợ lý AI' : message.sender));
     row.append(node('div','bubble',message.text));
-    const time = node('time','',timeLabel(message.created_at,true)); time.dateTime = message.created_at || ''; row.append(time);
+    const meta = node('div','support-message-meta');
+    const time = node('time','',timeLabel(message.created_at,true)); time.dateTime = message.created_at || '';
+    meta.append(time);
+    row.append(meta);
+    if (!message.mine && state.kind === 'ai' && message.turn_id) {
+      const fbBar = buildFeedbackBar(message);
+      row.append(fbBar);
+      row._syncFeedback = fbBar._syncFeedback;
+    }
     return row;
   }
   function renderMessages(messages, forceBottom) {
@@ -185,6 +262,7 @@
       const id = String(message.id);
       let row = existing.get(id);
       if (!row) { row = messageNode(message); messageList.insertBefore(row, previous ? previous.nextSibling : messageList.firstChild); }
+      else if (row._syncFeedback) { row._syncFeedback(message.feedback); }
       previous = row;
     });
     if (!messages.length) messageList.append(node('p','support-empty',state.kind === 'ai' ? 'Bạn cần hướng dẫn về xe vào/ra, vé tháng hay hóa đơn?' : 'Gửi tin nhắn đầu tiên để bắt đầu trò chuyện. Người hỗ trợ sẽ phản hồi tại đây.'));

@@ -139,7 +139,90 @@
         </div>
       </div>
 
-      <!-- Hàng 2: 2 biểu đồ Doanh thu & Lưu lượng -->
+      <!-- Hàng 2: Cảnh báo vận hành -->
+      <section class="op-alerts-section" id="op-alerts-section" aria-label="Cảnh báo vận hành">
+        <div class="op-alerts-header">
+          <div class="op-alerts-title-group">
+            <h2>Cảnh báo vận hành</h2>
+            <span class="op-conn-pill" id="op-alerts-conn-status" hidden>Mất kết nối</span>
+          </div>
+          <div class="op-alerts-header-actions">
+            <div class="op-tab-group" role="tablist" aria-label="Trạng thái cảnh báo">
+              <button type="button" class="op-tab-btn is-active" data-alert-tab="open" role="tab" aria-selected="true">Đang mở</button>
+              <button type="button" class="op-tab-btn" data-alert-tab="acknowledged" role="tab" aria-selected="false">Đã xử lý</button>
+            </div>
+            <button type="button" class="op-gear-btn" id="op-alerts-settings-btn" aria-label="Cấu hình cảnh báo vận hành" title="Cấu hình ngưỡng cảnh báo" hidden>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="op-summary-grid">
+          <button type="button" class="op-summary-card" data-alert-type="long_stay">
+            <span class="op-summary-card-label">Lưu bãi quá lâu</span>
+            <span class="op-summary-card-count" id="op-count-long-stay">0</span>
+          </button>
+          <button type="button" class="op-summary-card" data-alert-type="capacity">
+            <span class="op-summary-card-label">Gần đầy</span>
+            <span class="op-summary-card-count" id="op-count-capacity">0</span>
+          </button>
+          <button type="button" class="op-summary-card" data-alert-type="plate_mismatch">
+            <span class="op-summary-card-label">Biển số không khớp</span>
+            <span class="op-summary-card-count" id="op-count-plate">0</span>
+          </button>
+        </div>
+
+        <div class="op-filters-bar" id="op-alerts-filters">
+          <select id="op-filter-type" class="op-filter-select" aria-label="Lọc theo loại cảnh báo">
+            <option value="all">Tất cả loại</option>
+            <option value="long_stay">Lưu bãi quá lâu</option>
+            <option value="capacity">Gần đầy</option>
+            <option value="plate_mismatch">Biển số không khớp</option>
+          </select>
+          <select id="op-filter-severity" class="op-filter-select" aria-label="Lọc theo mức độ">
+            <option value="all">Tất cả mức độ</option>
+            <option value="critical">Nghiêm trọng</option>
+            <option value="warning">Cảnh báo</option>
+            <option value="info">Thông tin</option>
+          </select>
+        </div>
+
+        <div class="op-alerts-list" id="op-alerts-list" aria-live="polite">
+          <div class="op-empty-state">Đang tải cảnh báo vận hành...</div>
+        </div>
+      </section>
+
+      <dialog class="op-settings-dialog" id="op-alerts-settings-dialog" aria-labelledby="op-settings-title">
+        <form id="op-settings-form" method="dialog">
+          <div class="op-dialog-head">
+            <h3 id="op-settings-title">Cấu hình cảnh báo vận hành</h3>
+            <button type="button" class="op-dialog-close" id="op-settings-close" aria-label="Đóng">×</button>
+          </div>
+          <div class="op-dialog-body">
+            <div class="op-dialog-error" id="op-settings-error" hidden></div>
+            <div class="op-dialog-field">
+              <label for="op-cfg-hours">Ngưỡng xe lưu bãi quá lâu (giờ)</label>
+              <input type="number" id="op-cfg-hours" min="1" max="720" step="1" required>
+              <small>Từ 1 đến 720 giờ (mặc định 24 giờ).</small>
+            </div>
+            <div class="op-dialog-field">
+              <label for="op-cfg-capacity">Ngưỡng bãi / khu gần đầy (%)</label>
+              <input type="number" id="op-cfg-capacity" min="50" max="100" step="1" required>
+              <small>Từ 50% đến 100% (mặc định 85%).</small>
+            </div>
+            <label class="op-dialog-toggle">
+              <input type="checkbox" id="op-cfg-plate-enabled">
+              <span>Bật cảnh báo biển số không khớp tại cổng</span>
+            </label>
+          </div>
+          <div class="op-dialog-foot">
+            <button type="button" class="btn btn-outline btn-sm" id="op-settings-cancel">Hủy</button>
+            <button type="submit" class="btn btn-primary btn-sm">Lưu cấu hình</button>
+          </div>
+        </form>
+      </dialog>
+
+      <!-- Hàng 3: 2 biểu đồ Doanh thu & Lưu lượng -->
       <div class="kv-dash-two-col">
         <section class="kv-card">
           <div class="kv-card-head">
@@ -193,48 +276,9 @@
             <strong><span data-dash="period_records">{{ stats.period_records }}</span> lượt xe</strong>
             <span>(<span data-dash="period_entries">{{ stats.period_entries }}</span> vào · <span data-dash="period_exits">{{ stats.period_exits }}</span> ra)</span>
           </div>
-          {% set max_flow = [stats.period_entries, stats.period_exits, counts.occupied, 10]|max %}
-          {% set y_in = (180 - (stats.period_entries * 130 / max_flow))|round|int %}
-          {% set y_out = (180 - (stats.period_exits * 130 / max_flow))|round|int %}
-          {% set y_occ = (180 - (counts.occupied * 130 / max_flow))|round|int %}
-          <div style="width:100%;height:220px;">
-            <svg viewBox="0 0 540 220" style="width:100%;height:100%;overflow:visible;">
-              <defs>
-                <linearGradient id="inFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stop-color="#0070f4" stop-opacity="0.22" />
-                  <stop offset="95%" stop-color="#0070f4" stop-opacity="0.01" />
-                </linearGradient>
-                <linearGradient id="outFill" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stop-color="#1ca7ec" stop-opacity="0.18" />
-                  <stop offset="95%" stop-color="#1ca7ec" stop-opacity="0.01" />
-                </linearGradient>
-              </defs>
-              <line x1="36" y1="40" x2="520" y2="40" stroke="#edf2f9" stroke-dasharray="3 3"/>
-              <line x1="36" y1="86" x2="520" y2="86" stroke="#edf2f9" stroke-dasharray="3 3"/>
-              <line x1="36" y1="133" x2="520" y2="133" stroke="#edf2f9" stroke-dasharray="3 3"/>
-              <line x1="36" y1="180" x2="520" y2="180" stroke="#edf2f9"/>
-              <text id="kv-flow-y3" x="28" y="44" text-anchor="end" fill="#90a2ba" font-size="11">{{ max_flow }}</text>
-              <text id="kv-flow-y2" x="28" y="90" text-anchor="end" fill="#90a2ba" font-size="11">{{ (max_flow * 0.66)|round|int }}</text>
-              <text id="kv-flow-y1" x="28" y="137" text-anchor="end" fill="#90a2ba" font-size="11">{{ (max_flow * 0.33)|round|int }}</text>
-              <text x="28" y="184" text-anchor="end" fill="#90a2ba" font-size="11">0</text>
-
-              <path id="kv-flow-in-area" d="M 48 172 C 140 {{ (y_in + 175)//2 }}, 220 {{ y_occ }}, 290 {{ y_in }} C 370 {{ (y_in + y_occ)//2 }}, 440 {{ y_in }}, 510 {{ y_in }} L 510 180 L 48 180 Z" fill="url(#inFill)"/>
-              <path id="kv-flow-in-line" d="M 48 172 C 140 {{ (y_in + 175)//2 }}, 220 {{ y_occ }}, 290 {{ y_in }} C 370 {{ (y_in + y_occ)//2 }}, 440 {{ y_in }}, 510 {{ y_in }}" fill="none" stroke="#0070f4" stroke-width="2.5"/>
-
-              <path id="kv-flow-out-area" d="M 48 176 C 140 {{ (y_out + 178)//2 }}, 220 {{ (y_out + 170)//2 }}, 290 {{ y_out }} C 370 {{ (y_out + 165)//2 }}, 440 {{ y_out }}, 510 {{ y_out }} L 510 180 L 48 180 Z" fill="url(#outFill)"/>
-              <path id="kv-flow-out-line" d="M 48 176 C 140 {{ (y_out + 178)//2 }}, 220 {{ (y_out + 170)//2 }}, 290 {{ y_out }} C 370 {{ (y_out + 165)//2 }}, 440 {{ y_out }}, 510 {{ y_out }}" fill="none" stroke="#1ca7ec" stroke-width="2.5"/>
-
-              <circle id="kv-flow-in-c1" cx="290" cy="{{ y_in }}" r="4" fill="#0070f4"/>
-              <circle id="kv-flow-in-c2" cx="510" cy="{{ y_in }}" r="4" fill="#0070f4"/>
-              <circle id="kv-flow-out-c1" cx="290" cy="{{ y_out }}" r="4" fill="#1ca7ec"/>
-              <circle id="kv-flow-out-c2" cx="510" cy="{{ y_out }}" r="4" fill="#1ca7ec"/>
-
-              <text x="58" y="202" text-anchor="middle" fill="#90a2ba" font-size="11">06:00</text>
-              <text x="172" y="202" text-anchor="middle" fill="#90a2ba" font-size="11">09:00</text>
-              <text x="290" y="202" text-anchor="middle" fill="#90a2ba" font-size="11">12:00</text>
-              <text x="405" y="202" text-anchor="middle" fill="#90a2ba" font-size="11">17:00</text>
-              <text x="502" y="202" text-anchor="middle" fill="#90a2ba" font-size="11">Hiện tại</text>
-            </svg>
+          <div class="kv-hourly-chart-wrap" id="kv-hourly-chart-wrap">
+            <div class="kv-hourly-tooltip" id="kv-hourly-tooltip" hidden></div>
+            <svg id="kv-hourly-svg" viewBox="0 0 600 220" style="width:100%;height:100%;overflow:visible;" role="img" aria-label="Biểu đồ lưu lượng xe vào ra theo 24 giờ"></svg>
           </div>
         </section>
       </div>
@@ -459,6 +503,116 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
+  function fmtNumber(n) {
+    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  function renderHourlyChart(hourly) {
+    var svg = document.getElementById('kv-hourly-svg');
+    var tooltip = document.getElementById('kv-hourly-tooltip');
+    if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var ns = 'http://www.w3.org/2000/svg';
+    function svgEl(tag, attrs, text) {
+      var node = document.createElementNS(ns, tag);
+      if (attrs) {
+        Object.keys(attrs).forEach(function (k) { node.setAttribute(k, String(attrs[k])); });
+      }
+      if (text !== undefined) node.textContent = String(text);
+      return node;
+    }
+
+    var list = Array.isArray(hourly) && hourly.length === 24 ? hourly : [];
+    if (!list.length) {
+      for (var h = 0; h < 24; h++) {
+        list.push({ hour: h, label: (h < 10 ? '0' : '') + h + ':00', time_range: (h < 10 ? '0' : '') + h + ':00 - ' + (h < 10 ? '0' : '') + h + ':59', entries: 0, exits: 0, total: 0 });
+      }
+    }
+
+    var maxVal = 4;
+    list.forEach(function (item) {
+      maxVal = Math.max(maxVal, Number(item.entries) || 0, Number(item.exits) || 0);
+    });
+    // Round up maxVal to a clean multiple of 4
+    var yMax = Math.ceil(maxVal / 4) * 4;
+
+    var left = 38, right = 586, top = 26, bottom = 180;
+    var plotW = right - left;
+    var plotH = bottom - top;
+
+    // Grid & Y labels
+    [0, 0.25, 0.5, 0.75, 1].forEach(function (ratio) {
+      var y = Math.round(bottom - ratio * plotH);
+      svg.appendChild(svgEl('line', {
+        x1: left, y1: y, x2: right, y2: y,
+        stroke: '#edf2f9',
+        'stroke-dasharray': ratio === 0 ? '' : '3 3'
+      }));
+      svg.appendChild(svgEl('text', {
+        x: left - 8, y: y + 4, 'text-anchor': 'end', fill: '#90a2ba', 'font-size': 10.5
+      }, fmtNumber(Math.round(yMax * ratio))));
+    });
+
+    var slotW = plotW / 24;
+    var barW = Math.max(4, Math.min(8, Math.floor((slotW - 6) / 2)));
+
+    list.forEach(function (item, idx) {
+      var cx = left + idx * slotW + slotW / 2;
+      var inVal = Number(item.entries) || 0;
+      var outVal = Number(item.exits) || 0;
+      var inH = inVal > 0 ? Math.max(3, Math.round((inVal / yMax) * plotH)) : 0;
+      var outH = outVal > 0 ? Math.max(3, Math.round((outVal / yMax) * plotH)) : 0;
+
+      if (inH > 0) {
+        svg.appendChild(svgEl('rect', {
+          x: (cx - barW - 1).toFixed(1),
+          y: bottom - inH,
+          width: barW,
+          height: inH,
+          rx: 2,
+          fill: '#0070f4'
+        }));
+      }
+      if (outH > 0) {
+        svg.appendChild(svgEl('rect', {
+          x: (cx + 1).toFixed(1),
+          y: bottom - outH,
+          width: barW,
+          height: outH,
+          rx: 2,
+          fill: '#1ca7ec'
+        }));
+      }
+
+      if (idx % 4 === 0 || idx === 23) {
+        svg.appendChild(svgEl('text', {
+          x: cx.toFixed(1), y: bottom + 18, 'text-anchor': 'middle', fill: '#90a2ba', 'font-size': 10.5
+        }, item.label || ((idx < 10 ? '0' : '') + idx + ':00')));
+      }
+
+      var hit = svgEl('rect', {
+        x: (left + idx * slotW).toFixed(1),
+        y: top,
+        width: slotW.toFixed(1),
+        height: plotH,
+        class: 'kv-hourly-bar-hit'
+      });
+      hit.addEventListener('mouseenter', function () {
+        if (!tooltip) return;
+        var rangeTxt = item.time_range || ((idx < 10 ? '0' : '') + idx + ':00 - ' + (idx < 10 ? '0' : '') + idx + ':59');
+        tooltip.textContent = rangeTxt + ': ' + fmtNumber(inVal) + ' vào · ' + fmtNumber(outVal) + ' ra';
+        tooltip.hidden = false;
+      });
+      hit.addEventListener('mouseleave', function () {
+        if (tooltip) tooltip.hidden = true;
+      });
+      svg.appendChild(hit);
+    });
+  }
+
+  renderHourlyChart({{ hourly_traffic|tojson }});
+
   function updateBar(rectId, txtId, val, maxVal) {
     var rect = document.getElementById(rectId);
     var txt = document.getElementById(txtId);
@@ -502,28 +656,7 @@
         updateBar('kv-bar-total', 'kv-txt-total', st.period_revenue || 0, maxRev);
 
         var cnt = data.counts || { total: 0, available: 0, occupied: 0, maintenance: 0 };
-        var maxFlow = Math.max(st.period_entries || 0, st.period_exits || 0, cnt.occupied || 0, 10);
-        var yIn = Math.round(180 - ((st.period_entries || 0) * 130 / maxFlow));
-        var yOut = Math.round(180 - ((st.period_exits || 0) * 130 / maxFlow));
-        var yOcc = Math.round(180 - ((cnt.occupied || 0) * 130 / maxFlow));
-        var fy3 = document.getElementById('kv-flow-y3');
-        var fy2 = document.getElementById('kv-flow-y2');
-        var fy1 = document.getElementById('kv-flow-y1');
-        if (fy3) fy3.textContent = maxFlow;
-        if (fy2) fy2.textContent = Math.round(maxFlow * 0.66);
-        if (fy1) fy1.textContent = Math.round(maxFlow * 0.33);
-        var inLineD = 'M 48 172 C 140 ' + Math.floor((yIn + 175) / 2) + ', 220 ' + yOcc + ', 290 ' + yIn + ' C 370 ' + Math.floor((yIn + yOcc) / 2) + ', 440 ' + yIn + ', 510 ' + yIn;
-        var outLineD = 'M 48 176 C 140 ' + Math.floor((yOut + 178) / 2) + ', 220 ' + Math.floor((yOut + 170) / 2) + ', 290 ' + yOut + ' C 370 ' + Math.floor((yOut + 165) / 2) + ', 440 ' + yOut + ', 510 ' + yOut;
-        var inAreaEl = document.getElementById('kv-flow-in-area');
-        var inLineEl = document.getElementById('kv-flow-in-line');
-        var outAreaEl = document.getElementById('kv-flow-out-area');
-        var outLineEl = document.getElementById('kv-flow-out-line');
-        if (inAreaEl) inAreaEl.setAttribute('d', inLineD + ' L 510 180 L 48 180 Z');
-        if (inLineEl) inLineEl.setAttribute('d', inLineD);
-        if (outAreaEl) outAreaEl.setAttribute('d', outLineD + ' L 510 180 L 48 180 Z');
-        if (outLineEl) outLineEl.setAttribute('d', outLineD);
-        ['kv-flow-in-c1', 'kv-flow-in-c2'].forEach(function (id) { var c = document.getElementById(id); if (c) c.setAttribute('cy', String(yIn)); });
-        ['kv-flow-out-c1', 'kv-flow-out-c2'].forEach(function (id) { var c = document.getElementById(id); if (c) c.setAttribute('cy', String(yOut)); });
+        renderHourlyChart(data.hourly_traffic || []);
         var occRate = cnt.total ? Math.round((cnt.occupied * 100) / cnt.total) : 0;
         var pOcc = cnt.total ? Math.round((cnt.occupied * 100) / cnt.total) : 0;
         var pAvail = cnt.total ? Math.round((cnt.available * 100) / cnt.total) : 0;

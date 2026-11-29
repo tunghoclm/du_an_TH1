@@ -1,10 +1,9 @@
-"""Local, synthetic OCR benchmark (no database, camera or cloud uploads).
+"""Local, synthetic OCR benchmark (no database or camera).
 
 Run: python tests/benchmark_plate.py --output cache/plate-benchmark.json
 """
 import argparse
 import json
-import os
 from pathlib import Path
 import statistics
 import sys
@@ -16,8 +15,6 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'py'))
-# Never transmit benchmark images, even if the shell has a cloud token configured.
-os.environ.pop('PLATE_API_TOKEN', None)
 import plate_recognition as recognition
 from plate_utils import plate_key
 

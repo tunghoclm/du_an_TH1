@@ -61,8 +61,10 @@ from parking_fees import calculate_turn_fee, DEFAULT_HOURLY_FALLBACK
 from plate_recognition import recognize_plate_annotated, recognize_plate, recognize_plate_live
 from plate_utils import normalize_plate, plate_key, is_valid_plate_format
 import parking_invoices
+from invoice_periods import PERIOD_GROUPS, PERIOD_LABELS, datetime_input, period_bounds
 import parking_customers
 import parking_employees
+import parking_alerts
 import support_chat
 import ip_camera
 
@@ -721,6 +723,7 @@ def _build_dashboard_data(args):
     return {
         'counts': counts,
         'stats': stats,
+        'hourly_traffic': stats.get('hourly_traffic') or database.get_hourly_traffic(start.isoformat(), end.isoformat(), gate_names=selected_gates),
         'area_stats': area_stats,
         'recent_records': recent_records,
         'range_key': range_key,
@@ -754,6 +757,88 @@ def index():
 def api_dashboard():
     data = _build_dashboard_data(request.args)
     return jsonify(data)
+
+
+# ============================================================
+# CẢNH BÁO VẬN HÀNH
+# ============================================================
+
+def _log_plate_alerts(direction, plate, record_id, ocr_plate, near_registered_plate=None):
+    """Ghi sự kiện biển số không khớp; lỗi ghi cảnh báo không được làm hỏng lượt vào/ra đã thành công."""
+    try:
+        parking_alerts.record_plate_issues(
+            direction, plate, record_id=record_id, detected_plate=ocr_plate,
+            near_registered_plate=near_registered_plate, gate_name=_current_gate_name(),
+            actor=session.get('username'))
+    except Exception:
+        app.logger.exception('Không ghi được cảnh báo biển số')
+
+
+def _alert_scope():
+    """(allowed_areas, allowed_gates) theo cổng đang chọn / phân quyền; None = toàn bộ."""
+    allowed_areas = _allowed_area_names_for_current_user()
+    allowed_gates = _user_allowed_gates()
+    return allowed_areas, (set(allowed_gates) if allowed_gates is not None else None)
+
+
+@app.route('/api/alerts')
+@login_required
+@staff_required
+def api_alerts():
+    allowed_areas, allowed_gates = _alert_scope()
+    data = parking_alerts.collect_alerts(allowed_areas=allowed_areas, allowed_gates=allowed_gates)
+    data['ok'] = True
+    data['can_configure'] = session.get('role') == 'admin'
+    return jsonify(data)
+
+
+@app.route('/api/alerts/plate-events')
+@login_required
+@staff_required
+def api_alert_plate_events():
+    status = request.args.get('status', 'open')
+    if status not in ('open', 'acknowledged', 'all'):
+        return jsonify(ok=False, error='Trạng thái lọc không hợp lệ.'), 400
+    _, allowed_gates = _alert_scope()
+    events = parking_alerts.get_plate_events(status, request.args.get('limit', 50), allowed_gates)
+    return jsonify(ok=True, events=events)
+
+
+@app.route('/api/alerts/<int:alert_id>/ack', methods=['POST'])
+@login_required
+@staff_required
+def api_alert_ack(alert_id):
+    payload = request.get_json(silent=True) or request.form
+    _, allowed_gates = _alert_scope()
+    if allowed_gates is not None and not any(
+            e['event_id'] == alert_id for e in parking_alerts.get_plate_events('all', 500, allowed_gates)):
+        return jsonify(ok=False, error='Không tìm thấy cảnh báo trong phạm vi cổng của bạn.'), 404
+    try:
+        parking_alerts.acknowledge_alert(alert_id, session.get('username'), payload.get('note', ''))
+    except ValueError as error:
+        return jsonify(ok=False, error=str(error)), 400
+    return jsonify(ok=True)
+
+
+@app.route('/api/alerts/settings', methods=['GET', 'POST'])
+@login_required
+@staff_required
+def api_alert_settings():
+    if request.method == 'GET':
+        return jsonify(ok=True, settings=parking_alerts.get_alert_settings(),
+                       limits={'long_stay_hours': parking_alerts.LONG_STAY_HOURS_RANGE,
+                               'capacity_percent': parking_alerts.CAPACITY_PERCENT_RANGE})
+    if session.get('role') != 'admin':
+        return jsonify(ok=False, error='Chỉ quản trị viên được đổi cấu hình cảnh báo.'), 403
+    payload = request.get_json(silent=True) or request.form
+    try:
+        settings = parking_alerts.save_alert_settings(
+            long_stay_hours=payload.get('long_stay_hours'),
+            capacity_percent=payload.get('capacity_percent'),
+            plate_mismatch_enabled=payload.get('plate_mismatch_enabled'))
+    except ValueError as error:
+        return jsonify(ok=False, error=str(error)), 400
+    return jsonify(ok=True, settings=settings)
 
 
 # ============================================================
@@ -1304,9 +1389,42 @@ def promote_tmp(token, prefix):
     return filename
 
 
-def gate_context(direction, token='', plate='', note='', form=None):
+MANUAL_FALLBACK_REASONS = (
+    'Camera mất kết nối / không có tín hiệu',
+    'Biển số mờ, bùn đất hoặc lóa đèn',
+    'Lỗi nhận diện OCR',
+    'Mất điện / thiết bị tạm gián đoạn',
+    'Lý do khác',
+)
+MANUAL_REASON_MIN_LEN = 3
+MANUAL_REASON_MAX_LEN = 300
+
+
+def _is_manual_fallback_request(form_data=None):
+    src = form_data if form_data is not None else request.form
+    return (src.get('manual_fallback') == '1'
+            or src.get('source') == 'manual'
+            or src.get('action') == 'manual_check')
+
+
+def _format_manual_fallback_note(user_note: str, manual_reason: str, actor: str) -> str:
+    tag = f'[Nhập tay dự phòng - {actor or "nhân viên"}: {manual_reason}]'
+    user_note = (user_note or '').strip()
+    return f'{tag} | {user_note}' if user_note else tag
+
+
+def gate_context(direction, token='', plate='', note='', form=None, manual_fallback=False, manual_reason=''):
     """Thông tin xác nhận dùng chung cho trang đầy đủ và kết quả camera cập nhật trực tiếp."""
     token = token if find_tmp(token) else ''
+    is_manual = bool(manual_fallback and not token)
+    reason_clean = (manual_reason or '').strip()
+    raw_source = request.form.get('source', request.args.get('source'))
+    if is_manual or raw_source == 'manual':
+        source_val = 'manual'
+    elif raw_source == 'upload':
+        source_val = 'upload'
+    else:
+        source_val = 'camera'
     now = datetime.now()
     ctx = {'token': token, 'plate': plate, 'note': note, 'form': form or {}, 'now': now,
            'mode': None, 'record': None, 'fee_preview': None, 'preview_url': None,
@@ -1314,7 +1432,10 @@ def gate_context(direction, token='', plate='', note='', form=None):
            'registered': None, 'reg_month_ok': False, 'reg_expired': False, 'suggest': None,
            'reg_type': None, 'direction': direction, 'gate_error': None,
            'payment_methods': database.PAYMENT_METHODS,
-           'source': 'upload' if request.form.get('source', request.args.get('source')) == 'upload' else 'camera'}
+           'manual_fallback': is_manual,
+           'manual_reason': reason_clean,
+           'manual_reasons': MANUAL_FALLBACK_REASONS,
+           'source': source_val}
 
     if token and os.path.exists(os.path.join(TMP_FOLDER, f'{token}_ann.jpg')):
         ctx['preview_url'] = url_for('tmp_preview', filename=f'{token}_ann.jpg',
@@ -1322,7 +1443,7 @@ def gate_context(direction, token='', plate='', note='', form=None):
 
     ctx.update(vietqr_context())
 
-    if token and len(plate_key(plate)) >= 4:
+    if (token or is_manual) and len(plate_key(plate)) >= 4:
         registered = database.get_registered_vehicle(plate_key(plate))
         ctx['registered'] = registered
         ctx['reg_month_ok'] = month_ticket_valid(registered, now.date())
@@ -1381,8 +1502,9 @@ def _scoped_area_stats_and_counts():
     return area_stats, counts
 
 
-def render_gate(direction, token='', plate='', note='', form=None):
-    ctx = gate_context(direction, token, plate, note, form)
+def render_gate(direction, token='', plate='', note='', form=None, manual_fallback=False, manual_reason=''):
+    ctx = gate_context(direction, token, plate, note, form,
+                       manual_fallback=manual_fallback, manual_reason=manual_reason)
     area_stats, counts = _scoped_area_stats_and_counts()
     ctx['counts'] = counts
     ctx['area_stats'] = area_stats
@@ -1502,6 +1624,7 @@ def gate():
                            counts=counts)
 
 
+@app.route('/lanes')
 @app.route('/gate/lanes')
 @login_required
 @staff_required
@@ -1554,6 +1677,7 @@ def gate_lanes():
                            entry_record=entry_record, exit_record=exit_record,
                            open_records=open_list[:20], recent_exits=exit_list[:20],
                            recent_records=recent_list,
+                           manual_reasons=MANUAL_FALLBACK_REASONS,
                            device_settings=get_device_settings())
 
 
@@ -1602,6 +1726,7 @@ def gate_camera(direction):
         plate = clean_plate_input(plate)
         if not cv2.imwrite(os.path.join(TMP_FOLDER, token + '_ann.jpg'), annotated):
             raise OSError('Không lưu được ảnh xem trước.')
+        parking_alerts.save_ocr_reading(TMP_FOLDER, token, plate)
         ctx = gate_context(direction, token, plate)
         ctx['source'] = 'camera'
         confident = is_valid_plate_format(plate) and metrics['confidence'] >= 0.65
@@ -1713,14 +1838,20 @@ def handle_gate(direction):
     token = request.form.get('token', '').strip()
     token = token if find_tmp(token) else ''
     plate = clean_plate_input(request.form.get('plate'))
+    manual_fallback = _is_manual_fallback_request(request.form)
+    manual_reason = request.form.get('manual_reason', '').strip()
 
     if action in ('confirm', 'pay'):
-        return gate_confirm(direction, token, plate, note)
-    return gate_recognize(direction, token, plate, note)
+        return gate_confirm(direction, token, plate, note,
+                            manual_fallback=manual_fallback, manual_reason=manual_reason)
+    return gate_recognize(direction, token, plate, note,
+                          manual_fallback=manual_fallback, manual_reason=manual_reason)
 
 
-def _gate_inline_json(direction, ok, message='', token='', plate='', note='', form=None, extra=None):
-    ctx = gate_context(direction, token, plate, note, form)
+def _gate_inline_json(direction, ok, message='', token='', plate='', note='', form=None, extra=None,
+                      manual_fallback=False, manual_reason=''):
+    ctx = gate_context(direction, token, plate, note, form,
+                       manual_fallback=manual_fallback, manual_reason=manual_reason)
     payload = {
         'ok': ok,
         'message': message,
@@ -1728,6 +1859,9 @@ def _gate_inline_json(direction, ok, message='', token='', plate='', note='', fo
         'plate': ctx['plate'],
         'checked_plate': ctx['plate'] if ctx['mode'] else '',
         'preview_url': ctx['preview_url'] or '',
+        'manual_fallback': ctx['manual_fallback'],
+        'manual_reason': ctx['manual_reason'],
+        'requires_reason': bool(ctx['manual_fallback'] and not ctx['token']),
         'can_confirm': bool(ctx['mode'] and not (ctx['mode'] == 'entry' and ctx['no_slots'])),
         'html': render_template('_gate_result.html', **ctx),
     }
@@ -1736,8 +1870,8 @@ def _gate_inline_json(direction, ok, message='', token='', plate='', note='', fo
     return jsonify(payload)
 
 
-def gate_recognize(direction, token, plate, note):
-    """Bước 1: nhận diện biển số từ ảnh mới; hoặc (không chọn ảnh mới) làm mới thông tin theo biển số vừa sửa."""
+def gate_recognize(direction, token, plate, note, manual_fallback=False, manual_reason=''):
+    """Bước 1: nhận diện biển số từ ảnh mới; làm mới theo biển số vừa sửa; hoặc đối chiếu thủ công dự phòng."""
     inline = request.form.get('inline') == '1'
     file = request.files.get('image')
     has_file = bool(file and file.filename)
@@ -1759,6 +1893,7 @@ def gate_recognize(direction, token, plate, note):
             finally:
                 CAMERA_OCR_LOCK.release()
             cv2.imwrite(os.path.join(TMP_FOLDER, f'{token}_ann.jpg'), annotated)
+            parking_alerts.save_ocr_reading(TMP_FOLDER, token, clean_plate_input(plate))
         except Exception as e:
             drop_tmp(token)
             msg = f'Lỗi khi nhận diện biển số: {e}'
@@ -1786,6 +1921,21 @@ def gate_recognize(direction, token, plate, note):
             return _gate_inline_json(direction, True, '', token, plate, note)
         return render_gate(direction, token, plate, note)
 
+    if manual_fallback:
+        if len(plate_key(plate)) < 4:
+            msg = 'Biển số quá ngắn, vui lòng nhập lại (tối thiểu 4 ký tự).'
+            if inline:
+                return _gate_inline_json(direction, False, msg, '', plate, note,
+                                         manual_fallback=True, manual_reason=manual_reason)
+            flash(msg, 'error')
+            return render_gate(direction, '', plate, note,
+                               manual_fallback=True, manual_reason=manual_reason)
+        if inline:
+            return _gate_inline_json(direction, True, '', '', plate, note,
+                                     manual_fallback=True, manual_reason=manual_reason)
+        return render_gate(direction, '', plate, note,
+                           manual_fallback=True, manual_reason=manual_reason)
+
     msg = 'Vui lòng chọn ảnh hoặc bật camera rồi chụp ảnh biển số.'
     if inline:
         return _gate_inline_json(direction, False, msg, note=note)
@@ -1793,18 +1943,25 @@ def gate_recognize(direction, token, plate, note):
     return render_gate(direction, note=note)
 
 
-def gate_confirm(direction, token, plate, note):
+def gate_confirm(direction, token, plate, note, manual_fallback=False, manual_reason=''):
     """Bước 2: kiểm tra trạng thái xe và xác nhận đúng chiều vào / ra đã chọn."""
     inline = request.form.get('inline') == '1'
+    is_manual = bool(manual_fallback and not token)
+    manual_reason = (manual_reason or '').strip()
 
     def fail(msg, tok=token, pl=plate, frm=None):
         if inline:
-            return _gate_inline_json(direction, False, msg, tok, pl, note, frm)
+            return _gate_inline_json(direction, False, msg, tok, pl, note, frm,
+                                     manual_fallback=is_manual, manual_reason=manual_reason)
         flash(msg, 'error')
-        return render_gate(direction, tok, pl, note, frm)
+        return render_gate(direction, tok, pl, note, frm,
+                           manual_fallback=is_manual, manual_reason=manual_reason)
 
-    if not token:
+    if not token and not is_manual:
         return fail('Chưa có ảnh đã nhận diện (hoặc ảnh đã hết hạn). Vui lòng nhận diện từ ảnh tải lên hoặc chụp từ camera.', tok='', pl='')
+
+    if is_manual and not (MANUAL_REASON_MIN_LEN <= len(manual_reason) <= MANUAL_REASON_MAX_LEN):
+        return fail(f'Vui lòng nhập lý do nhập tay dự phòng (từ {MANUAL_REASON_MIN_LEN} đến {MANUAL_REASON_MAX_LEN} ký tự).', frm=request.form)
 
     if len(plate_key(plate)) < 4:
         return fail('Biển số quá ngắn, vui lòng nhập lại (tối thiểu 4 ký tự).')
@@ -1819,6 +1976,8 @@ def gate_confirm(direction, token, plate, note):
         return fail(f'Xe {plate} đang gửi trong bãi, không thể ghi nhận xe vào lần nữa.')
     if direction == 'exit' and record is None:
         return fail(f'Không tìm thấy xe {plate} đang gửi trong bãi, không thể xác nhận xe ra.')
+    ocr_plate = parking_alerts.read_ocr_reading(TMP_FOLDER, token) if token else None
+    stored_note = _format_manual_fallback_note(note, manual_reason, session.get('username')) if is_manual else note
 
     # ---------- XE RA ----------
     if direction == 'exit':
@@ -1837,30 +1996,34 @@ def gate_confirm(direction, token, plate, note):
         payment_method = request.form.get('payment_method')
         if payment_method is not None and payment_method not in database.PAYMENT_METHODS:
             return fail('Phương thức thanh toán không hợp lệ.', frm=request.form)
-        filename = promote_tmp(token, 'out')
+        filename = promote_tmp(token, 'out') if token else None
         try:
             exit_slot = database.close_record(
-                record['id'], filename, fee, note,
+                record['id'], filename, fee, stored_note,
                 payment_method=payment_method,
                 exit_gate=_current_gate_name(),
             )
         except ValueError as error:
-            os.remove(os.path.join(OUT_DIR, filename))
+            if filename:
+                os.remove(os.path.join(OUT_DIR, filename))
             if inline:
                 return _gate_inline_json(direction, False, str(error), note=note)
             flash(str(error), 'error')
             return redirect(url_for('exit_gate', source=request.form.get('source', 'upload')))
+        _log_plate_alerts('exit', plate, record['id'], ocr_plate)
         invoice_print_url = url_for('invoice_print', record_id=record['id'])
-        success_text = f'✅ Xe {plate} đã ra bãi (vị trí {exit_slot or "?"}). Thời gian gửi: {duration}. Phí: {fee:,} VNĐ ({fee_note}).'
+        fallback_tag = ' (nhập tay dự phòng)' if is_manual else ''
+        success_text = f'✅ Xe {plate} đã ra bãi{fallback_tag} (vị trí {exit_slot or "?"}). Thời gian gửi: {duration}. Phí: {fee:,} VNĐ ({fee_note}).'
         if inline:
             return _gate_inline_json(direction, True, success_text, extra={
                 'record_id': record['id'],
                 'print_invoice': record['id'] if request.form.get('action') == 'pay' else None,
                 'invoice_print_url': invoice_print_url,
+                'manual_fallback_used': is_manual,
             })
         flash(
             Markup(
-                f'✅ Xe <b>{plate}</b> đã ra bãi (vị trí {exit_slot or "?"}). '
+                f'✅ Xe <b>{plate}</b> đã ra bãi{fallback_tag} (vị trí {exit_slot or "?"}). '
                 f'Thời gian gửi: {duration}. Phí: {fee:,} VNĐ ({fee_note}). '
                 f'<a href="{invoice_print_url}" target="_blank" style="margin-left:8px;font-weight:600;text-decoration:underline;">🖨️ In hóa đơn</a>'
             ),
@@ -1903,27 +2066,36 @@ def gate_confirm(direction, token, plate, note):
         if not database.is_slot_available(chosen_slot, vehicle_type_id=type_id):
             return fail(f'Ô {chosen_slot} không còn trống hoặc không phù hợp với loại xe. Hãy chọn ô khác.', frm=form)
 
-    filename = promote_tmp(token, 'in')
+    filename = promote_tmp(token, 'in') if token else None
     try:
-        _, chosen_slot = database.create_parking_entry(
+        new_record_id, chosen_slot = database.create_parking_entry(
             plate, filename, None if entry_mode == 'auto' else chosen_slot,
-            type_id, vehicle_type['name'], note,
+            type_id, vehicle_type['name'], stored_note,
             entry_gate=_current_gate_name(),
         )
     except ValueError as error:
-        os.remove(os.path.join(IN_DIR, filename))
+        if filename:
+            os.remove(os.path.join(IN_DIR, filename))
         if inline:
             return _gate_inline_json(direction, False, str(error), note=note)
         flash(str(error), 'error')
         return redirect(url_for('entry', source=request.form.get('source', 'upload')))
+    near = None if registered else find_similar_registered(plate)
+    _log_plate_alerts('entry', plate, new_record_id, ocr_plate,
+                      near_registered_plate=near['plate_number'] if near else None)
     if month_ok:
         price_text = f'Vé tháng còn hạn đến {registered["expires_on"]} (tài khoản {registered["username"]})'
     else:
         price_text = (f'Giá khung vào: {entry_price["amount"]:,} VNĐ (khung {entry_price["period_name"]}); '
                       'sang khung giờ khác sẽ cộng thêm phí khung đó')
-    success_text = f'✅ Xe vào bãi thành công! Biển số: {plate} — {vehicle_type["name"]} — Vị trí: {chosen_slot} — {price_text}'
+    fallback_tag = ' (nhập tay dự phòng)' if is_manual else ''
+    success_text = f'✅ Xe vào bãi thành công{fallback_tag}! Biển số: {plate} — {vehicle_type["name"]} — Vị trí: {chosen_slot} — {price_text}'
     if inline:
-        return _gate_inline_json(direction, True, success_text)
+        return _gate_inline_json(direction, True, success_text, extra={
+            'record_id': new_record_id,
+            'slot_name': chosen_slot,
+            'manual_fallback_used': is_manual,
+        })
     flash(success_text, 'success')
     return redirect(url_for('entry', source=request.form.get('source', 'upload')))
 
@@ -1961,8 +2133,28 @@ def _history_context(args):
     time_from = args.get('time_from', '').strip()
     time_to = args.get('time_to', '').strip()
     time_field = 'exit' if args.get('time_field') == 'exit' else 'entry'
-    if any(value and not TIME_RE.fullmatch(value) for value in (time_from, time_to)):
-        flash('Khung giờ không hợp lệ. Vui lòng chọn giờ theo HH:MM.', 'error')
+
+    range_filter = args.get('range', '').strip()
+    if args.get('range_choice') in PERIOD_LABELS:
+        range_filter = args.get('range_choice')
+    elif args.get('time_mode') == 'custom':
+        range_filter = 'custom'
+    if range_filter not in (*PERIOD_LABELS, 'custom'):
+        range_filter = 'all'
+    from_filter = args.get('from', '').strip()
+    to_filter = args.get('to', '').strip()
+    range_start = range_end = None
+    if range_filter == 'custom':
+        time_from = time_to = ''
+    if range_filter != 'all' and not date_filter:
+        try:
+            range_start, range_end = period_bounds(range_filter, date.today(), from_filter, to_filter)
+        except ValueError as err:
+            flash(str(err), 'error')
+            range_filter = 'all'
+
+    if any(value and not TIME_HMS_RE.fullmatch(value) for value in (time_from, time_to)):
+        flash('Khung giờ không hợp lệ. Vui lòng chọn giờ theo HH:MM hoặc HH:MM:SS.', 'error')
         time_from = time_to = ''
     if date_filter:
         try:
@@ -2015,22 +2207,34 @@ def _history_context(args):
             return False
         if vt_filter and str(r.get('vehicle_type_id') or '') != vt_filter:
             return False
+        if range_start and range_end:
+            timestamp = r['entry_time'] if time_field == 'entry' else r['exit_time']
+            if not timestamp:
+                return False
+            try:
+                stamp = datetime.fromisoformat(timestamp)
+                if not (range_start <= stamp < range_end):
+                    return False
+            except ValueError:
+                return False
         if date_filter or time_from or time_to:
             timestamp = r['entry_time'] if time_field == 'entry' else r['exit_time']
             if not timestamp:
                 return False
-            minute = timestamp[11:16]
-            if time_from and time_to and time_from > time_to:
+            hms = (timestamp[11:19] + ':00')[:8]
+            tf_hms = _norm_hms(time_from, is_end=False) if time_from else ''
+            tt_hms = _norm_hms(time_to, is_end=True) if time_to else ''
+            if tf_hms and tt_hms and tf_hms > tt_hms:
                 if date_filter:
                     next_date = (date.fromisoformat(date_filter) + timedelta(days=1)).isoformat()
-                    return ((timestamp.startswith(date_filter) and minute >= time_from) or
-                            (timestamp.startswith(next_date) and minute <= time_to))
-                if not (minute >= time_from or minute <= time_to):
+                    return ((timestamp.startswith(date_filter) and hms >= tf_hms) or
+                            (timestamp.startswith(next_date) and hms <= tt_hms))
+                if not (hms >= tf_hms or hms <= tt_hms):
                     return False
             else:
                 if date_filter and not timestamp.startswith(date_filter):
                     return False
-                if (time_from and minute < time_from) or (time_to and minute > time_to):
+                if (tf_hms and hms < tf_hms) or (tt_hms and hms > tt_hms):
                     return False
         return True
 
@@ -2065,6 +2269,13 @@ def _history_context(args):
         'gate_options': gate_options,
         'area_options': area_options,
         'vehicle_types': vehicle_types,
+        'range_filter': range_filter,
+        'from_filter': from_filter,
+        'to_filter': to_filter,
+        'custom_from': datetime_input(from_filter, include_seconds=True),
+        'custom_to': datetime_input(to_filter, end=True, include_seconds=True),
+        'period_groups': PERIOD_GROUPS,
+        'period_label': PERIOD_LABELS.get(range_filter, 'Toàn thời gian'),
     }
 
 
@@ -2179,13 +2390,20 @@ def invoice_print(record_id):
 @staff_required
 @permission_required('reports.view')
 def statistics():
-    start, end, range_key, label = parse_stats_range(request.args)
+    start_dt, end_dt, range_key, label, raw_from, raw_to, all_time, tf, tt = parse_stats_bounds(request.args)
+    start_iso = start_dt.date().isoformat() if start_dt else ''
+    end_iso = (end_dt - timedelta(seconds=1)).date().isoformat() if end_dt else date.today().isoformat()
     gate_param = request.args.get('gate')
     gate_name = gate_param.strip() if gate_param is not None else _current_gate_name()
     stats = database.get_statistics_for_gates(
-        start.isoformat(),
-        end.isoformat(),
+        start_iso,
+        end_iso,
         [gate_name] if gate_name else None,
+        start_dt=start_dt,
+        end_dt=end_dt,
+        all_time=all_time,
+        time_from=tf,
+        time_to=tt,
     )
     area_stats = database.area_stats()
     if gate_name:
@@ -2194,7 +2412,11 @@ def statistics():
             allowed_areas = {a.strip() for a in gate_row['area_names'].split(',') if a.strip()}
             if allowed_areas:
                 area_stats = {k: v for k, v in area_stats.items() if k in allowed_areas}
-    records = database.get_records_between(start.isoformat(), end.isoformat(), gate_name=gate_name)
+    records = database.get_records_between(
+        start_iso, end_iso, gate_name=gate_name,
+        start_dt=start_dt, end_dt=end_dt, all_time=all_time,
+        time_from=tf, time_to=tt,
+    )
     view_mode = request.args.get('view', 'chart')
     if request.args.get('type') == 'eod' and 'view' not in request.args:
         view_mode = 'report'
@@ -2206,21 +2428,79 @@ def statistics():
     eod_template = request.args.get('template', 'a4')
     if eod_template not in ('a4', 'k80', 'thermal'):
         eod_template = 'a4'
-    eod_data = build_eod_report_data(report_date_iso=end.isoformat(), gate_name=gate_name)
-    qs_dict = {'range': range_key, 'from': start.isoformat(), 'to': end.isoformat()}
+    eod_data = build_eod_report_data(report_date_iso=end_iso, gate_name=gate_name)
+    qs_dict = {'range': range_key}
+    if range_key == 'custom':
+        qs_dict['from'] = raw_from
+        qs_dict['to'] = raw_to
+    if tf:
+        qs_dict['time_from'] = tf
+    if tt:
+        qs_dict['time_to'] = tt
     if gate_param is not None:
         qs_dict['gate'] = gate_name
     export_qs = urlencode(qs_dict)
+    hourly_traffic = stats.get('hourly_traffic') or database.get_hourly_traffic(
+        start_iso,
+        end_iso,
+        gate_names=[gate_name] if gate_name else None,
+        start_dt=start_dt,
+        end_dt=end_dt,
+        all_time=all_time,
+        time_from=tf,
+        time_to=tt,
+    )
     return render_template('statistics.html', stats=stats, area_stats=area_stats,
-                           records=records, view_mode=view_mode, concern=concern,
+                           records=records, hourly_traffic=hourly_traffic,
+                           view_mode=view_mode, concern=concern,
                            eod_template=eod_template, eod_data=eod_data,
                            generated_at=datetime.now().strftime('%d/%m/%Y %H:%M'),
                            range_key=range_key, range_label=label,
-                           date_from=start.isoformat(), date_to=end.isoformat(),
+                           date_from=start_iso, date_to=end_iso,
+                           custom_from=datetime_input(raw_from, include_seconds=True),
+                           custom_to=datetime_input(raw_to, end=True, include_seconds=True),
+                           time_from=tf, time_to=tt,
+                           period_groups=PERIOD_GROUPS,
+                           period_label=PERIOD_LABELS.get(range_key, label),
                            today_iso=date.today().isoformat(),
                            gate_choices=_employee_gate_choices(),
                            selected_gate_filter=gate_name,
                            export_qs=export_qs)
+
+
+@app.route('/api/statistics/hourly')
+@login_required
+@staff_required
+@permission_required('reports.view')
+def api_statistics_hourly():
+    """API trả về lưu lượng xe vào / ra thật theo từng giờ (00:00 - 23:00) từ SQLite."""
+    start_dt, end_dt, range_key, label, _rf, _rt, all_time, tf, tt = parse_stats_bounds(request.args)
+    start_iso = start_dt.date().isoformat() if start_dt else ''
+    end_iso = (end_dt - timedelta(seconds=1)).date().isoformat() if end_dt else date.today().isoformat()
+    gate_param = request.args.get('gate')
+    gate_name = gate_param.strip() if gate_param is not None else _current_gate_name()
+    gate_names = [gate_name] if gate_name else None
+    hourly = database.get_hourly_traffic(
+        start_iso, end_iso, gate_names=gate_names,
+        start_dt=start_dt, end_dt=end_dt, all_time=all_time,
+        time_from=tf, time_to=tt,
+    )
+    total_entries = sum(h['entries'] for h in hourly)
+    total_exits = sum(h['exits'] for h in hourly)
+    return jsonify(
+        ok=True,
+        range=range_key,
+        label=label,
+        date_from=start_iso,
+        date_to=end_iso,
+        gate=gate_name,
+        hourly=hourly,
+        totals={
+            'entries': total_entries,
+            'exits': total_exits,
+            'total': total_entries + total_exits,
+        }
+    )
 
 
 @app.route('/statistics/export/<fmt>')
@@ -2230,17 +2510,34 @@ def statistics_export(fmt):
     """Xuất báo cáo trang Thống kê ra file Excel (.xlsx) hoặc PDF (.pdf) theo kỳ đang chọn."""
     if fmt not in ('xlsx', 'pdf'):
         abort(404)
-    start, end, _range_key, label = parse_stats_range(request.args)
+    start_dt, end_dt, _range_key, label, _rf, _rt, all_time, tf, tt = parse_stats_bounds(request.args)
+    start_iso = start_dt.date().isoformat() if start_dt else ''
+    end_iso = (end_dt - timedelta(seconds=1)).date().isoformat() if end_dt else date.today().isoformat()
     gate_param = request.args.get('gate')
     gate_name = gate_param.strip() if gate_param is not None else _current_gate_name()
+    gate_names = [gate_name] if gate_name else None
+    hourly_traffic = database.get_hourly_traffic(
+        start_iso, end_iso, gate_names=gate_names,
+        start_dt=start_dt, end_dt=end_dt, all_time=all_time,
+        time_from=tf, time_to=tt,
+    )
     payload = export_stats.make_payload(
-        stats=database.get_statistics(start.isoformat(), end.isoformat(), gate_name=gate_name),
+        stats=database.get_statistics(
+            start_iso, end_iso, gate_name=gate_name,
+            start_dt=start_dt, end_dt=end_dt, all_time=all_time,
+            time_from=tf, time_to=tt,
+        ),
         area_stats=database.area_stats(),
-        records=database.get_records_between(start.isoformat(), end.isoformat(), gate_name=gate_name),
+        records=database.get_records_between(
+            start_iso, end_iso, gate_name=gate_name,
+            start_dt=start_dt, end_dt=end_dt, all_time=all_time,
+            time_from=tf, time_to=tt,
+        ),
         range_label=label,
-        date_from=start.isoformat(),
-        date_to=end.isoformat(),
+        date_from=start_iso,
+        date_to=end_iso,
         generated_by=session.get('fullname') or session.get('username') or '—',
+        hourly_traffic=hourly_traffic,
     )
     try:
         buf, mimetype, ext = export_stats.build(fmt, payload)
@@ -2255,29 +2552,54 @@ def statistics_export(fmt):
     )
 
 
+def parse_stats_bounds(args):
+    """Đọc bộ lọc thời gian giống Hóa đơn -> (start_dt, end_dt, range_key, label, raw_from, raw_to, all_time, time_from, time_to)."""
+    today = date.today()
+    key = (args.get('range') or 'today').strip()
+    if args.get('range_choice') in PERIOD_LABELS:
+        key = args.get('range_choice')
+    elif args.get('time_mode') == 'custom':
+        key = 'custom'
+    if key not in (*PERIOD_LABELS, 'custom'):
+        key = 'today'
+    raw_from = (args.get('from') or '').strip()
+    raw_to = (args.get('to') or '').strip()
+    tf = (args.get('time_from') or '').strip()
+    tt = (args.get('time_to') or '').strip()
+    if key == 'custom' or any(v and not TIME_HMS_RE.fullmatch(v) for v in (tf, tt)):
+        tf = tt = ''
+    if key == 'all':
+        lbl = 'toàn thời gian'
+        if tf or tt:
+            lbl += f' ({tf or "00:00:00"} – {tt or "23:59:59"})'
+        return None, None, 'all', lbl, raw_from, raw_to, True, tf, tt
+    try:
+        start_dt, end_dt = period_bounds(key, today, raw_from, raw_to)
+    except ValueError:
+        key = 'today'
+        start_dt, end_dt = period_bounds('today', today)
+    if key == 'custom':
+        end_disp = end_dt - timedelta(seconds=1)
+        if start_dt.date() == end_disp.date() and start_dt.hour == 0 and start_dt.minute == 0 and start_dt.second == 0 and end_disp.hour == 23 and end_disp.minute == 59:
+            label = f'ngày {start_dt:%d/%m/%Y}'
+        elif len(raw_from) > 10 or len(raw_to) > 10:
+            label = f'{start_dt:%d/%m/%Y %H:%M:%S} – {end_disp:%d/%m/%Y %H:%M:%S}'
+        else:
+            label = f'{start_dt:%d/%m/%Y} – {end_disp:%d/%m/%Y}'
+    else:
+        label = PERIOD_LABELS.get(key, 'hôm nay').lower()
+        if tf or tt:
+            label += f' ({tf or "00:00:00"} – {tt or "23:59:59"})'
+    return start_dt, end_dt, key, label, raw_from, raw_to, False, tf, tt
+
+
 def parse_stats_range(args):
     """Đọc bộ lọc thời gian của trang Thống kê -> (ngày bắt đầu, ngày kết thúc, mã lọc, nhãn hiển thị)."""
-    today = date.today()
-    key = args.get('range', 'today')
-    if key == 'yesterday':
-        d = today - timedelta(days=1)
-        return d, d, key, 'hôm qua'
-    if key == '7days':
-        return today - timedelta(days=6), today, key, '7 ngày qua'
-    if key == '30days':
-        return today - timedelta(days=29), today, key, '30 ngày qua'
-    if key == 'custom':
-        try:
-            start = date.fromisoformat(args.get('from', ''))
-            end = date.fromisoformat(args.get('to', '')) if args.get('to') else start
-        except ValueError:
-            start = end = today
-        if start > end:
-            start, end = end, start
-        if start == end:
-            return start, end, key, f'ngày {start:%d/%m/%Y}'
-        return start, end, key, f'{start:%d/%m/%Y} – {end:%d/%m/%Y}'
-    return today, today, 'today', 'hôm nay'
+    start_dt, end_dt, key, label, _rf, _rt, all_time, _tf, _tt = parse_stats_bounds(args)
+    if all_time or start_dt is None or end_dt is None:
+        today = date.today()
+        return date(2000, 1, 1), today, 'all', label
+    return start_dt.date(), (end_dt - timedelta(seconds=1)).date(), key, label
 
 
 # ============================================================
@@ -2790,6 +3112,14 @@ def delete_zone(zone_id):
 # ============================================================
 
 TIME_RE = re.compile(r'^([01]\d|2[0-3]):[0-5]\d$')
+TIME_HMS_RE = re.compile(r'^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$')
+
+
+def _norm_hms(val, is_end=False):
+    val = (val or '').strip()
+    if len(val) == 5:
+        return val + (':59' if is_end else ':00')
+    return val[:8]
 
 
 def _to_int(value, default=None):

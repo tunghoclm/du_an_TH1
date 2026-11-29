@@ -1,4 +1,4 @@
-"""Authenticated support inbox and private AI conversations."""
+"""Authenticated support inbox, private AI conversations, feedback review, and candidate release."""
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 import hmac
@@ -11,6 +11,7 @@ from flask import Blueprint, g, jsonify, request, session
 import database
 import support_config
 import support_ai
+import support_feedback
 import support_knowledge
 
 
@@ -130,10 +131,22 @@ def expire_ai(conn):
 def ai_history(conn, user_id):
     turns = conn.execute("SELECT id,client_id,user_text,answer,created_at,finished_at FROM support_ai_turns "
                          "WHERE user_id=? AND state='done' ORDER BY id DESC LIMIT 20", (user_id,)).fetchall()
+    turn_ids = [turn['id'] for turn in turns]
+    feedback_map = {}
+    if turn_ids:
+        placeholders = ','.join('?' for _ in turn_ids)
+        fb_rows = conn.execute(
+            f'SELECT turn_id,rating,status FROM support_ai_feedback WHERE user_id=? AND turn_id IN ({placeholders})',
+            [user_id] + turn_ids,
+        ).fetchall()
+        feedback_map = {row['turn_id']: dict(rating=row['rating'], status=row['status']) for row in fb_rows}
     messages = []
     for turn in reversed(turns):
-        messages.extend([dict(id=f"{turn['id']}-user", text=turn['user_text'], mine=True, client_id=turn['client_id'], created_at=turn['created_at']),
-                         dict(id=f"{turn['id']}-ai", text=turn['answer'], mine=False, created_at=turn['finished_at'])])
+        messages.extend([
+            dict(id=f"{turn['id']}-user", text=turn['user_text'], mine=True, client_id=turn['client_id'], created_at=turn['created_at']),
+            dict(id=f"{turn['id']}-ai", turn_id=turn['id'], text=turn['answer'], mine=False,
+                 created_at=turn['finished_at'], feedback=feedback_map.get(turn['id'])),
+        ])
     pending = conn.execute("SELECT 1 FROM support_ai_turns WHERE user_id=? AND state='pending'", (user_id,)).fetchone()
     return dict(messages=messages, pending=bool(pending), configured=support_ai.available(), ai=support_config.identity())
 
@@ -156,7 +169,9 @@ def register_support(app):
         if g.support_user is None or g.support_user['status'] != 'active':
             raise SupportError('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.', 401)
         if request.method == 'POST':
-            limit = 8 * 1024 * 1024 if request.path.endswith('/ai/knowledge/import') else 65536 if request.path.endswith('/ai/knowledge') else 16384
+            limit = 8 * 1024 * 1024 if request.path.endswith('/ai/knowledge/import') else 65536 if (
+                request.path.endswith('/ai/knowledge') or '/ai/feedback/' in request.path
+            ) else 16384
             if request.content_length is None or request.content_length > limit:
                 raise SupportError('Dữ liệu gửi quá lớn.', 413)
             expected = session.get('support_csrf', '')
@@ -186,6 +201,10 @@ def register_support(app):
     @bp.errorhandler(support_knowledge.KnowledgeError)
     def knowledge_error(error):
         return jsonify(error=str(error)), 400
+
+    @bp.errorhandler(support_feedback.FeedbackError)
+    def feedback_error(error):
+        return jsonify(error=str(error)), error.status
 
     @bp.get('/bootstrap')
     def bootstrap():
@@ -224,8 +243,19 @@ def register_support(app):
     @bp.post('/ai/test')
     def test_ai_settings():
         require_admin()
-        text = support_knowledge.clean_text(json_body().get('text'), 'Câu hỏi thử', 2000)
-        return jsonify(support_knowledge.answer(text))
+        body = json_body()
+        text = support_knowledge.clean_text(body.get('text'), 'Câu hỏi thử', 2000)
+        raw_history = body.get('history') or []
+        if not isinstance(raw_history, list) or len(raw_history) > 8:
+            raise SupportError('Lịch sử thử nghiệm chưa hợp lệ.')
+        clean_history = [
+            dict(
+                user_text=support_knowledge.clean_text(item.get('user_text'), 'Câu hỏi trước', 2000),
+                answer=support_knowledge.clean_text(item.get('answer'), 'Câu trả lời trước', 6000),
+            )
+            for item in raw_history if isinstance(item, dict)
+        ]
+        return jsonify(support_knowledge.answer(text, clean_history))
 
     @bp.get('/ai/knowledge')
     def ai_knowledge():
@@ -250,6 +280,27 @@ def register_support(app):
         json_body()
         return jsonify(support_knowledge.train(g.support_user['id']))
 
+    @bp.get('/ai/candidates')
+    def list_ai_candidates():
+        require_admin()
+        return jsonify(candidates=support_knowledge.list_candidates())
+
+    @bp.post('/ai/candidates/train')
+    def train_ai_candidate():
+        require_admin()
+        body = json_body()
+        force = bool(body.get('force', False))
+        return jsonify(support_knowledge.train_candidate(g.support_user['id'], force=force))
+
+    @bp.post('/ai/candidates/<int:candidate_id>/promote')
+    def promote_ai_candidate(candidate_id):
+        require_admin()
+        body = json_body()
+        allow_regressions = bool(body.get('allow_regressions', False))
+        return jsonify(support_knowledge.promote_candidate(
+            positive_id(candidate_id), g.support_user['id'], allow_regressions=allow_regressions
+        ))
+
     @bp.get('/ai/knowledge/export')
     def export_ai_knowledge():
         require_admin()
@@ -264,6 +315,23 @@ def register_support(app):
         require_admin()
         count = support_knowledge.import_documents(json_body(), g.support_user['id'])
         return jsonify(imported=count, settings=support_config.public_settings())
+
+    @bp.post('/ai/feedback')
+    def submit_ai_feedback():
+        feedback = support_feedback.submit_feedback(g.support_user['id'], json_body())
+        return jsonify(feedback=feedback)
+
+    @bp.get('/ai/feedback')
+    def list_ai_feedback():
+        require_admin()
+        status_filter = request.args.get('status') or None
+        return jsonify(support_feedback.list_feedback(status=status_filter))
+
+    @bp.post('/ai/feedback/<int:feedback_id>/review')
+    def review_ai_feedback(feedback_id):
+        require_admin()
+        result = support_feedback.review_feedback(positive_id(feedback_id), g.support_user['id'], json_body())
+        return jsonify(**result, settings=support_config.public_settings())
 
     @bp.post('/threads')
     def start_thread():

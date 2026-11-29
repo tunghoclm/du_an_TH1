@@ -102,13 +102,27 @@ def _fmt_period(date_from, date_to) -> str:
     return f'{start} → {end}'
 
 
-def make_payload(stats, area_stats, records, range_label, date_from, date_to, generated_by):
+def make_payload(stats, area_stats, records, range_label, date_from, date_to, generated_by, hourly_traffic=None):
     """Gom số liệu trang Thống kê + lượt xe trong kỳ thành cấu trúc dùng chung cho Excel/PDF.
 
-    stats      : kết quả database.get_statistics()
-    area_stats : kết quả database.area_stats()      ({'A': {...}, 'B': ..., 'C': ...})
-    records    : kết quả database.get_records_between()
+    stats          : kết quả database.get_statistics()
+    area_stats     : kết quả database.area_stats()      ({'A': {...}, 'B': ..., 'C': ...})
+    records        : kết quả database.get_records_between()
+    hourly_traffic : thống kê vào/ra theo 24 giờ (tùy chọn)
     """
+    if hourly_traffic is None:
+        if isinstance(stats, dict) and 'hourly_traffic' in stats:
+            hourly_traffic = stats['hourly_traffic']
+        else:
+            try:
+                import database
+                hourly_traffic = database.get_hourly_traffic(date_from, date_to)
+            except Exception:
+                hourly_traffic = [
+                    {'hour': h, 'label': f'{h:02d}:00', 'time_range': f'{h:02d}:00 - {h:02d}:59',
+                     'entries': 0, 'exits': 0, 'total': 0}
+                    for h in range(24)
+                ]
     summary = [
         (0, 'Tổng doanh thu (từ trước đến nay)', stats['total_revenue'], 'money'),
         (1, 'Phí gửi xe', stats['parking_revenue'], 'money'),
@@ -155,6 +169,7 @@ def make_payload(stats, area_stats, records, range_label, date_from, date_to, ge
         'generated_at': datetime.now().strftime('%d/%m/%Y %H:%M'),
         'generated_by': generated_by or '—',
         'summary': summary,
+        'hourly_traffic': hourly_traffic,
         'areas': areas,
         'records': rows,
     }
@@ -333,6 +348,57 @@ def _sheet_summary(wb, payload):
     ws.freeze_panes = ws.cell(row=start + 1, column=1)
 
 
+def _sheet_hourly(wb, payload):
+    ws = wb.create_sheet('Lưu lượng theo giờ')
+    ws.sheet_view.showGridLines = False
+    start = _write_title(ws, payload, 5)
+    headers = ['STT', 'Khung giờ', 'Lượt vào', 'Lượt ra', 'Tổng lượt xe']
+    _write_header(ws, start, headers, widths=[8, 22, 16, 16, 18])
+
+    hourly = payload.get('hourly_traffic') or []
+    row = start + 1
+    total_in = 0
+    total_out = 0
+    total_all = 0
+    for idx, item in enumerate(hourly, 1):
+        c_in = int(item.get('entries', 0) or 0)
+        c_out = int(item.get('exits', 0) or 0)
+        c_tot = int(item.get('total', c_in + c_out) or 0)
+        total_in += c_in
+        total_out += c_out
+        total_all += c_tot
+        time_range = item.get('time_range') or f"{item.get('hour', 0):02d}:00 - {item.get('hour', 0):02d}:59"
+        values = [idx, time_range, c_in, c_out, c_tot]
+        for col, val in enumerate(values, 1):
+            cell = _put(ws.cell(row=row, column=col), val)
+            cell.border = _border()
+            if col == 1:
+                cell.alignment = Alignment(horizontal='center', vertical='center')
+            elif col == 2:
+                cell.alignment = Alignment(horizontal='left', vertical='center')
+            else:
+                cell.alignment = Alignment(horizontal='right', vertical='center')
+                cell.number_format = '#,##0'
+            if (idx - 1) % 2:
+                cell.fill = PatternFill('solid', fgColor=X_ALT)
+        row += 1
+
+    # Dòng tổng cộng
+    sum_values = ['', 'Tổng cộng', total_in, total_out, total_all]
+    for col, val in enumerate(sum_values, 1):
+        cell = _put(ws.cell(row=row, column=col), val)
+        cell.border = _border()
+        cell.font = Font(size=10.5, bold=True, color=X_NAVY)
+        cell.fill = PatternFill('solid', fgColor=X_ALT)
+        if col <= 2:
+            cell.alignment = Alignment(horizontal='center' if col == 1 else 'left', vertical='center')
+        else:
+            cell.alignment = Alignment(horizontal='right', vertical='center')
+            cell.number_format = '#,##0'
+
+    ws.freeze_panes = ws.cell(row=start + 1, column=1)
+
+
 def _sheet_areas(wb, payload):
     ws = wb.create_sheet('Khu vực')
     ws.sheet_view.showGridLines = False
@@ -409,6 +475,7 @@ def build_xlsx(payload) -> BytesIO:
                           '(setup.bat / setup.sh) hoặc: pip install -r requirements.txt')
     wb = Workbook()
     _sheet_summary(wb, payload)
+    _sheet_hourly(wb, payload)
     _sheet_areas(wb, payload)
     _sheet_records(wb, payload)
     buf = BytesIO()
@@ -524,8 +591,111 @@ def build_pdf(payload) -> BytesIO:
         area_style.add('BACKGROUND', (0, last), (-1, last), alt)
         area_style.add('LINEABOVE', (0, last), (-1, last), 0.9, navy)
     area_table.setStyle(area_style)
-    story += [area_table, Paragraph(f'3. CHI TIẾT LƯỢT XE TRONG KỲ '
-                                    f'({fmt_number(len(payload["records"]))} bản ghi)', st_h)]
+    story += [area_table, Paragraph('3. LƯU LƯỢNG XE THEO GIỜ (00:00 – 23:00)', st_h)]
+
+    # ----- Bảng lưu lượng theo giờ (sáng 00-11h bên trái / chiều 12-23h bên phải) -----
+    hourly_head = ['Khung giờ', 'Vào', 'Ra', 'Tổng', '', 'Khung giờ', 'Vào', 'Ra', 'Tổng']
+    hourly_data = [[Paragraph(h, st_th) if h else '' for h in hourly_head]]
+    hourly_list = payload.get('hourly_traffic') or []
+    by_h = {item.get('hour', i): item for i, item in enumerate(hourly_list)}
+    sum_in_am = sum_out_am = sum_tot_am = 0
+    sum_in_pm = sum_out_pm = sum_tot_pm = 0
+
+    for i in range(12):
+        am_item = by_h.get(i, {'hour': i, 'entries': 0, 'exits': 0, 'total': 0})
+        pm_item = by_h.get(i + 12, {'hour': i + 12, 'entries': 0, 'exits': 0, 'total': 0})
+
+        c_in_am = int(am_item.get('entries', 0) or 0)
+        c_out_am = int(am_item.get('exits', 0) or 0)
+        c_tot_am = int(am_item.get('total', c_in_am + c_out_am) or 0)
+        sum_in_am += c_in_am
+        sum_out_am += c_out_am
+        sum_tot_am += c_tot_am
+
+        c_in_pm = int(pm_item.get('entries', 0) or 0)
+        c_out_pm = int(pm_item.get('exits', 0) or 0)
+        c_tot_pm = int(pm_item.get('total', c_in_pm + c_out_pm) or 0)
+        sum_in_pm += c_in_pm
+        sum_out_pm += c_out_pm
+        sum_tot_pm += c_tot_pm
+
+        row_am = [
+            f'{i:02d}:00 – {i:02d}:59',
+            fmt_number(c_in_am),
+            fmt_number(c_out_am),
+            fmt_number(c_tot_am)
+        ]
+        row_pm = [
+            f'{(i+12):02d}:00 – {(i+12):02d}:59',
+            fmt_number(c_in_pm),
+            fmt_number(c_out_pm),
+            fmt_number(c_tot_pm)
+        ]
+        hourly_data.append([
+            Paragraph(row_am[0], st_cell),
+            Paragraph(row_am[1], st_cell_c),
+            Paragraph(row_am[2], st_cell_c),
+            Paragraph(row_am[3], st_cell_c),
+            '',
+            Paragraph(row_pm[0], st_cell),
+            Paragraph(row_pm[1], st_cell_c),
+            Paragraph(row_pm[2], st_cell_c),
+            Paragraph(row_pm[3], st_cell_c),
+        ])
+
+    # Dòng tổng cộng sáng / chiều
+    hourly_data.append([
+        Paragraph('<b>Tổng 00h–11h</b>', st_cell),
+        Paragraph(f'<b>{fmt_number(sum_in_am)}</b>', st_cell_c),
+        Paragraph(f'<b>{fmt_number(sum_out_am)}</b>', st_cell_c),
+        Paragraph(f'<b>{fmt_number(sum_tot_am)}</b>', st_cell_c),
+        '',
+        Paragraph('<b>Tổng 12h–23h</b>', st_cell),
+        Paragraph(f'<b>{fmt_number(sum_in_pm)}</b>', st_cell_c),
+        Paragraph(f'<b>{fmt_number(sum_out_pm)}</b>', st_cell_c),
+        Paragraph(f'<b>{fmt_number(sum_tot_pm)}</b>', st_cell_c),
+    ])
+
+    h_table = Table(hourly_data, colWidths=[105, 55, 55, 65, 20, 105, 55, 55, 65], repeatRows=1)
+    h_style = [
+        ('FONTNAME', (0, 0), (-1, -1), REGULAR_FONT_NAME),
+        ('FONTSIZE', (0, 0), (-1, -1), 8),
+        ('TEXTCOLOR', (0, 0), (-1, -1), text),
+        ('BACKGROUND', (0, 0), (3, 0), navy),
+        ('BACKGROUND', (5, 0), (8, 0), navy),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('GRID', (0, 0), (3, -1), 0.4, line),
+        ('GRID', (5, 0), (8, -1), 0.4, line),
+        ('LINEBELOW', (0, 0), (3, 0), 1, navy),
+        ('LINEBELOW', (5, 0), (8, 0), 1, navy),
+        ('TOPPADDING', (0, 0), (-1, -1), 3),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3),
+        ('LEFTPADDING', (0, 0), (-1, -1), 5),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 5),
+    ]
+    for r_idx in range(1, 13):
+        if r_idx % 2 == 0:
+            h_style.append(('BACKGROUND', (0, r_idx), (3, r_idx), alt))
+            h_style.append(('BACKGROUND', (5, r_idx), (8, r_idx), alt))
+    last_r = len(hourly_data) - 1
+    h_style.append(('BACKGROUND', (0, last_r), (3, last_r), alt))
+    h_style.append(('BACKGROUND', (5, last_r), (8, last_r), alt))
+    h_style.append(('LINEABOVE', (0, last_r), (3, last_r), 0.9, navy))
+    h_style.append(('LINEABOVE', (5, last_r), (8, last_r), 0.9, navy))
+    h_table.setStyle(TableStyle(h_style))
+
+    tot_all_in = sum_in_am + sum_in_pm
+    tot_all_out = sum_out_am + sum_out_pm
+    tot_all = tot_all_in + tot_all_out
+    hourly_note = Paragraph(
+        f"<b>Tổng cộng 24 giờ:</b> Vào: <b>{fmt_number(tot_all_in)}</b> lượt · "
+        f"Ra: <b>{fmt_number(tot_all_out)}</b> lượt · "
+        f"Tổng cộng: <b>{fmt_number(tot_all)}</b> lượt xe.",
+        st_sub
+    )
+    story += [h_table, Spacer(1, 4), hourly_note,
+              Paragraph(f'4. CHI TIẾT LƯỢT XE TRONG KỲ '
+                        f'({fmt_number(len(payload["records"]))} bản ghi)', st_h)]
 
     # ----- Bảng chi tiết lượt xe -----
     rec_head = ['STT', 'Biển số', 'Loại xe', 'Vị trí', 'Trạng thái',

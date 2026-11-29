@@ -993,39 +993,93 @@ def delete_user_vehicle(vehicle_id: int):
 # THỐNG KÊ
 # ============================================================
 
-def get_records_between(start_date: str, end_date: str, gate_name: str = None):
-    """Toàn bộ lượt xe có mặt (vào hoặc ra) trong khoảng ngày [start_date, end_date].
+def _norm_hms(val: str, is_end: bool = False) -> str:
+    val = (val or '').strip()
+    if len(val) == 5:
+        return val + (':59' if is_end else ':00')
+    return val[:8]
+
+
+def _time_sql_condition(col: str, start_date=None, end_date=None, start_dt=None, end_dt=None,
+                        all_time=False, time_from: str = '', time_to: str = ''):
+    """Tạo điều kiện SQL lọc theo ngày (YYYY-MM-DD) hoặc khoảng [start_dt, end_dt) và khung giờ HH:MM:SS."""
+    parts = []
+    params = []
+    if not all_time:
+        if start_dt is not None and end_dt is not None:
+            s = start_dt.isoformat(timespec='seconds') if isinstance(start_dt, datetime) else str(start_dt)
+            e = end_dt.isoformat(timespec='seconds') if isinstance(end_dt, datetime) else str(end_dt)
+            parts.append(f"({col} >= ? AND {col} < ?)")
+            params.extend([s, e])
+        else:
+            parts.append(f"substr({col}, 1, 10) BETWEEN ? AND ?")
+            params.extend([start_date, end_date])
+
+    tf = _norm_hms(time_from, is_end=False) if time_from else ''
+    tt = _norm_hms(time_to, is_end=True) if time_to else ''
+    if tf and tt:
+        if tf <= tt:
+            parts.append(f"(substr({col}, 12, 8) >= ? AND substr({col}, 12, 8) <= ?)")
+            params.extend([tf, tt])
+        else:
+            parts.append(f"(substr({col}, 12, 8) >= ? OR substr({col}, 12, 8) <= ?)")
+            params.extend([tf, tt])
+    elif tf:
+        parts.append(f"substr({col}, 12, 8) >= ?")
+        params.append(tf)
+    elif tt:
+        parts.append(f"substr({col}, 12, 8) <= ?")
+        params.append(tt)
+
+    if not parts:
+        return "1=1", []
+    return "(" + " AND ".join(parts) + ")", params
+
+
+def get_records_between(start_date: str, end_date: str, gate_name: str = None,
+                        start_dt=None, end_dt=None, all_time: bool = False,
+                        time_from: str = '', time_to: str = ''):
+    """Toàn bộ lượt xe có mặt (vào hoặc ra) trong khoảng thời gian đã chọn.
     Cùng công thức với câu đếm period_records trong get_statistics() để số liệu khớp nhau."""
     conn = get_connection()
     cur = conn.cursor()
+    in_t, in_tp = _time_sql_condition('entry_time', start_date, end_date, start_dt, end_dt, all_time, time_from, time_to)
+    out_t, out_tp = _time_sql_condition('exit_time', start_date, end_date, start_dt, end_dt, all_time, time_from, time_to)
     if gate_name:
         cur.execute(
-            """SELECT * FROM parking_records
-               WHERE (substr(entry_time, 1, 10) BETWEEN ?1 AND ?2 AND entry_gate = ?3)
-                  OR (status IN ('OUT','DELETED') AND substr(exit_time, 1, 10) BETWEEN ?1 AND ?2 AND exit_gate = ?3)
-               ORDER BY entry_time DESC""",
-            (start_date, end_date, gate_name)
+            f"""SELECT * FROM parking_records
+                WHERE ({in_t} AND entry_gate = ?)
+                   OR (status IN ('OUT','DELETED') AND {out_t} AND exit_gate = ?)
+                ORDER BY entry_time DESC""",
+            in_tp + [gate_name] + out_tp + [gate_name]
         )
     else:
         cur.execute(
-            """SELECT * FROM parking_records
-               WHERE substr(entry_time, 1, 10) BETWEEN ?1 AND ?2
-                  OR (status IN ('OUT','DELETED') AND substr(exit_time, 1, 10) BETWEEN ?1 AND ?2)
-               ORDER BY entry_time DESC""",
-            (start_date, end_date)
+            f"""SELECT * FROM parking_records
+                WHERE {in_t}
+                   OR (status IN ('OUT','DELETED') AND {out_t})
+                ORDER BY entry_time DESC""",
+            in_tp + out_tp
         )
     rows = cur.fetchall()
     conn.close()
     return rows
 
 
-def get_statistics(start_date: str = None, end_date: str = None, gate_name: str = None):
+def get_statistics(start_date: str = None, end_date: str = None, gate_name: str = None,
+                   start_dt=None, end_dt=None, all_time: bool = False,
+                   time_from: str = '', time_to: str = ''):
     """Thống kê doanh thu & lượt xe.
     - Nếu gate_name = None (Trung tâm): thống kê toàn bãi.
     - Nếu gate_name có giá trị: chỉ thống kê lượt vào/ra và doanh thu theo cổng đó."""
     today_str = datetime.now().strftime('%Y-%m-%d')
     start_date = start_date or today_str
     end_date = end_date or start_date
+
+    in_t, in_tp = _time_sql_condition('entry_time', start_date, end_date, start_dt, end_dt, all_time, time_from, time_to)
+    out_t, out_tp = _time_sql_condition('exit_time', start_date, end_date, start_dt, end_dt, all_time, time_from, time_to)
+    paid_d_start = start_dt.date().isoformat() if isinstance(start_dt, datetime) else start_date
+    paid_d_end = (end_dt - timedelta(seconds=1)).date().isoformat() if isinstance(end_dt, datetime) else end_date
 
     conn = get_connection()
     cur = conn.cursor()
@@ -1041,20 +1095,18 @@ def get_statistics(start_date: str = None, end_date: str = None, gate_name: str 
         month_revenue = 0
 
         period_entries = one(
-            "SELECT COUNT(*) FROM parking_records WHERE substr(entry_time, 1, 10) BETWEEN ? AND ? AND entry_gate = ?",
-            (start_date, end_date, gate_name))
+            f"SELECT COUNT(*) FROM parking_records WHERE {in_t} AND entry_gate = ?",
+            in_tp + [gate_name])
         period_exits = one(
-            "SELECT COUNT(*) FROM parking_records WHERE status = 'OUT' "
-            "AND substr(exit_time, 1, 10) BETWEEN ? AND ? AND exit_gate = ?",
-            (start_date, end_date, gate_name))
+            f"SELECT COUNT(*) FROM parking_records WHERE status = 'OUT' AND {out_t} AND exit_gate = ?",
+            out_tp + [gate_name])
         period_records = one(
-            "SELECT COUNT(*) FROM parking_records WHERE (substr(entry_time, 1, 10) BETWEEN ?1 AND ?2 AND entry_gate = ?3) "
-            "OR (status IN ('OUT','DELETED') AND substr(exit_time, 1, 10) BETWEEN ?1 AND ?2 AND exit_gate = ?3)",
-            (start_date, end_date, gate_name))
+            f"SELECT COUNT(*) FROM parking_records WHERE ({in_t} AND entry_gate = ?) "
+            f"OR (status IN ('OUT','DELETED') AND {out_t} AND exit_gate = ?)",
+            in_tp + [gate_name] + out_tp + [gate_name])
         period_parking_revenue = one(
-            "SELECT COALESCE(SUM(fee), 0) FROM parking_records WHERE status = 'OUT' "
-            "AND substr(exit_time, 1, 10) BETWEEN ? AND ? AND exit_gate = ?",
-            (start_date, end_date, gate_name))
+            f"SELECT COALESCE(SUM(fee), 0) FROM parking_records WHERE status = 'OUT' AND {out_t} AND exit_gate = ?",
+            out_tp + [gate_name])
         period_month_revenue = 0
     else:
         # ----- Toàn thời gian -----
@@ -1062,22 +1114,21 @@ def get_statistics(start_date: str = None, end_date: str = None, gate_name: str 
         month_revenue = one("SELECT COALESCE(SUM(amount), 0) FROM ticket_payments")
 
         # ----- Theo kỳ -----
-        period_entries = one(
-            "SELECT COUNT(*) FROM parking_records WHERE substr(entry_time, 1, 10) BETWEEN ? AND ?",
-            (start_date, end_date))
-        period_exits = one(
-            "SELECT COUNT(*) FROM parking_records WHERE status = 'OUT' "
-            "AND substr(exit_time, 1, 10) BETWEEN ? AND ?", (start_date, end_date))
+        period_entries = one(f"SELECT COUNT(*) FROM parking_records WHERE {in_t}", in_tp)
+        period_exits = one(f"SELECT COUNT(*) FROM parking_records WHERE status = 'OUT' AND {out_t}", out_tp)
         # Tổng lượt xe: lượt có xe vào HOẶC xe ra trong kỳ (mỗi lượt đếm 1 lần)
         period_records = one(
-            "SELECT COUNT(*) FROM parking_records WHERE substr(entry_time, 1, 10) BETWEEN ?1 AND ?2 "
-            "OR (status IN ('OUT','DELETED') AND substr(exit_time, 1, 10) BETWEEN ?1 AND ?2)", (start_date, end_date))
+            f"SELECT COUNT(*) FROM parking_records WHERE {in_t} OR (status IN ('OUT','DELETED') AND {out_t})",
+            in_tp + out_tp)
         period_parking_revenue = one(
-            "SELECT COALESCE(SUM(fee), 0) FROM parking_records WHERE status = 'OUT' "
-            "AND substr(exit_time, 1, 10) BETWEEN ? AND ?", (start_date, end_date))
-        period_month_revenue = one(
-            "SELECT COALESCE(SUM(amount), 0) FROM ticket_payments WHERE paid_on BETWEEN ? AND ?",
-            (start_date, end_date))
+            f"SELECT COALESCE(SUM(fee), 0) FROM parking_records WHERE status = 'OUT' AND {out_t}",
+            out_tp)
+        if all_time:
+            period_month_revenue = month_revenue
+        else:
+            period_month_revenue = one(
+                "SELECT COALESCE(SUM(amount), 0) FROM ticket_payments WHERE paid_on BETWEEN ? AND ?",
+                (paid_d_start, paid_d_end))
 
     conn.close()
 
@@ -1091,6 +1142,11 @@ def get_statistics(start_date: str = None, end_date: str = None, gate_name: str 
         'period_revenue': period_parking_revenue + period_month_revenue,
         'period_parking_revenue': period_parking_revenue,
         'period_month_revenue': period_month_revenue,
+        'hourly_traffic': get_hourly_traffic(
+            start_date, end_date, [gate_name] if gate_name else None,
+            start_dt=start_dt, end_dt=end_dt, all_time=all_time,
+            time_from=time_from, time_to=time_to
+        ),
     }
 
 
@@ -1111,19 +1167,29 @@ def _gate_sql_condition(col: str, gate_names: list):
     return "(" + " OR ".join(parts) + ")", params
 
 
-def get_statistics_for_gates(start_date: str = None, end_date: str = None, gate_names=None):
+def get_statistics_for_gates(start_date: str = None, end_date: str = None, gate_names=None,
+                             start_dt=None, end_dt=None, all_time: bool = False,
+                             time_from: str = '', time_to: str = ''):
     """Thống kê doanh thu & lượt xe theo danh sách cổng được chọn (None = tất cả cổng)."""
     if gate_names is None:
-        return get_statistics(start_date, end_date, gate_name=None)
+        return get_statistics(start_date, end_date, gate_name=None,
+                              start_dt=start_dt, end_dt=end_dt, all_time=all_time,
+                              time_from=time_from, time_to=time_to)
     if not gate_names:
         return {
             'parking_revenue': 0, 'month_revenue': 0, 'total_revenue': 0,
             'period_entries': 0, 'period_exits': 0, 'period_records': 0,
             'period_parking_revenue': 0, 'period_month_revenue': 0, 'period_revenue': 0,
+            'hourly_traffic': get_hourly_traffic(start_date, end_date, gate_names=[]),
         }
     today_str = datetime.now().strftime('%Y-%m-%d')
     start_date = start_date or today_str
     end_date = end_date or start_date
+
+    in_t, in_tp = _time_sql_condition('entry_time', start_date, end_date, start_dt, end_dt, all_time, time_from, time_to)
+    out_t, out_tp = _time_sql_condition('exit_time', start_date, end_date, start_dt, end_dt, all_time, time_from, time_to)
+    paid_d_start = start_dt.date().isoformat() if isinstance(start_dt, datetime) else start_date
+    paid_d_end = (end_dt - timedelta(seconds=1)).date().isoformat() if isinstance(end_dt, datetime) else end_date
 
     conn = get_connection()
     cur = conn.cursor()
@@ -1140,30 +1206,33 @@ def get_statistics_for_gates(start_date: str = None, end_date: str = None, gate_
         out_params
     )
     period_entries = one(
-        f"SELECT COUNT(*) FROM parking_records WHERE substr(entry_time, 1, 10) BETWEEN ? AND ? AND {in_cond}",
-        [start_date, end_date] + in_params
+        f"SELECT COUNT(*) FROM parking_records WHERE {in_t} AND {in_cond}",
+        in_tp + in_params
     )
     period_exits = one(
-        f"SELECT COUNT(*) FROM parking_records WHERE status = 'OUT' AND substr(exit_time, 1, 10) BETWEEN ? AND ? AND {out_cond}",
-        [start_date, end_date] + out_params
+        f"SELECT COUNT(*) FROM parking_records WHERE status = 'OUT' AND {out_t} AND {out_cond}",
+        out_tp + out_params
     )
     period_records = one(
-        f"SELECT COUNT(*) FROM parking_records WHERE (substr(entry_time, 1, 10) BETWEEN ? AND ? AND {in_cond}) "
-        f"OR (status IN ('OUT','DELETED') AND substr(exit_time, 1, 10) BETWEEN ? AND ? AND {out_cond})",
-        [start_date, end_date] + in_params + [start_date, end_date] + out_params
+        f"SELECT COUNT(*) FROM parking_records WHERE ({in_t} AND {in_cond}) "
+        f"OR (status IN ('OUT','DELETED') AND {out_t} AND {out_cond})",
+        in_tp + in_params + out_tp + out_params
     )
     period_parking_revenue = one(
         f"SELECT COALESCE(SUM(fee), 0) FROM parking_records WHERE status = 'OUT' "
-        f"AND substr(exit_time, 1, 10) BETWEEN ? AND ? AND {out_cond}",
-        [start_date, end_date] + out_params
+        f"AND {out_t} AND {out_cond}",
+        out_tp + out_params
     )
 
     if any(g in gate_names for g in ('Cổng chính', 'Tất cả các cổng', 'Trung tâm')):
         month_revenue = one("SELECT COALESCE(SUM(amount), 0) FROM ticket_payments")
-        period_month_revenue = one(
-            "SELECT COALESCE(SUM(amount), 0) FROM ticket_payments WHERE paid_on BETWEEN ? AND ?",
-            (start_date, end_date)
-        )
+        if all_time:
+            period_month_revenue = month_revenue
+        else:
+            period_month_revenue = one(
+                "SELECT COALESCE(SUM(amount), 0) FROM ticket_payments WHERE paid_on BETWEEN ? AND ?",
+                (paid_d_start, paid_d_end)
+            )
     else:
         month_revenue = 0
         period_month_revenue = 0
@@ -1179,7 +1248,86 @@ def get_statistics_for_gates(start_date: str = None, end_date: str = None, gate_
         'period_parking_revenue': period_parking_revenue,
         'period_month_revenue': period_month_revenue,
         'period_revenue': period_parking_revenue + period_month_revenue,
+        'hourly_traffic': get_hourly_traffic(
+            start_date, end_date, gate_names=gate_names,
+            start_dt=start_dt, end_dt=end_dt, all_time=all_time,
+            time_from=time_from, time_to=time_to
+        ),
     }
+
+
+def get_hourly_traffic(start_date: str = None, end_date: str = None, gate_names=None,
+                       start_dt=None, end_dt=None, all_time: bool = False,
+                       time_from: str = '', time_to: str = ''):
+    """Thống kê lượt xe vào / ra theo từng giờ trong ngày (00:00 - 23:00) thật từ SQLite.
+
+    start_date: 'YYYY-MM-DD' (mặc định hôm nay)
+    end_date:   'YYYY-MM-DD' (mặc định start_date)
+    gate_names: danh sách tên cổng hoặc None (toàn bãi)
+    """
+    today_str = datetime.now().strftime('%Y-%m-%d')
+    start_date = start_date or today_str
+    end_date = end_date or start_date
+
+    if isinstance(gate_names, str):
+        gate_names = [gate_names]
+
+    traffic = [
+        {
+            'hour': h,
+            'label': f'{h:02d}:00',
+            'time_range': f'{h:02d}:00 - {h:02d}:59',
+            'entries': 0,
+            'exits': 0,
+            'total': 0,
+        }
+        for h in range(24)
+    ]
+
+    if gate_names is not None and not gate_names:
+        return traffic
+
+    in_t, in_tp = _time_sql_condition('entry_time', start_date, end_date, start_dt, end_dt, all_time, time_from, time_to)
+    out_t, out_tp = _time_sql_condition('exit_time', start_date, end_date, start_dt, end_dt, all_time, time_from, time_to)
+
+    conn = get_connection()
+    cur = conn.cursor()
+
+    if gate_names is not None:
+        in_cond, in_params = _gate_sql_condition('entry_gate', gate_names)
+        out_cond, out_params = _gate_sql_condition('exit_gate', gate_names)
+    else:
+        in_cond, in_params = "1=1", []
+        out_cond, out_params = "1=1", []
+
+    in_sql = (
+        "SELECT CAST(substr(entry_time, 12, 2) AS INTEGER) AS h, COUNT(*) AS cnt "
+        "FROM parking_records "
+        f"WHERE {in_t} AND {in_cond} "
+        "GROUP BY h"
+    )
+    for row in cur.execute(in_sql, in_tp + in_params).fetchall():
+        h = row['h']
+        if h is not None and 0 <= h < 24:
+            traffic[h]['entries'] = row['cnt']
+
+    out_sql = (
+        "SELECT CAST(substr(exit_time, 12, 2) AS INTEGER) AS h, COUNT(*) AS cnt "
+        "FROM parking_records "
+        f"WHERE status = 'OUT' AND {out_t} AND {out_cond} "
+        "GROUP BY h"
+    )
+    for row in cur.execute(out_sql, out_tp + out_params).fetchall():
+        h = row['h']
+        if h is not None and 0 <= h < 24:
+            traffic[h]['exits'] = row['cnt']
+
+    conn.close()
+
+    for item in traffic:
+        item['total'] = item['entries'] + item['exits']
+
+    return traffic
 
 
 def get_recent_records_for_gates(gate_names=None, limit: int = 8):

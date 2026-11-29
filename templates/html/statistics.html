@@ -1,10 +1,12 @@
 {% extends "_layout.html" %}
+{% from "_time_filter.html" import render_time_filter %}
 {% set active_page = 'statistics' %}
 
 {% block title %}Báo cáo bãi xe — Smart Parking{% endblock %}
 {% block breadcrumb %}Báo cáo{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="/css/thongke.css">
+<link rel="stylesheet" href="/css/time_filter.css">
 {% endblock %}
 
 {% block content %}
@@ -50,28 +52,7 @@
 
       <!-- 4. Thời gian -->
       <div class="kv-filter-card">
-        <div class="kv-filter-title">Thời gian</div>
-        {% for key, label in [('today', 'Hôm nay'), ('yesterday', 'Hôm qua'), ('7days', '7 ngày qua'), ('30days', '30 ngày qua')] %}
-        <label class="kv-filter-radio">
-          <input type="radio" name="range" value="{{ key }}" {% if range_key == key %}checked{% endif %} onchange="this.form.submit()">
-          <span>{{ label }}</span>
-        </label>
-        {% endfor %}
-        <label class="kv-filter-radio">
-          <input type="radio" name="range" value="custom" {% if range_key == 'custom' %}checked{% endif %}>
-          <span>Lựa chọn khác</span>
-        </label>
-        <div class="kv-filter-custom-dates">
-          <label>
-            Từ ngày
-            <input type="date" class="kv-filter-date" name="from" value="{{ date_from }}" max="{{ today_iso }}">
-          </label>
-          <label>
-            Đến ngày
-            <input type="date" class="kv-filter-date" name="to" value="{{ date_to }}" max="{{ today_iso }}">
-          </label>
-          <button type="submit" class="btn btn-primary btn-sm" style="width:100%; justify-content:center;" onclick="document.querySelector('input[name=range][value=custom]').checked=true;">Áp dụng</button>
-        </div>
+        {{ render_time_filter('report', range_key, period_label, period_groups, custom_from, custom_to, default_quick='today', show_apply=true, time_from=time_from, time_to=time_to) }}
       </div>
     </form>
   </aside>
@@ -180,6 +161,49 @@
           {% endif %}
 
           {% if concern == 'records' or concern == 'revenue' %}
+          <div class="kv-trv-section-title">Lưu lượng xe theo giờ (00:00 – 23:00)</div>
+          <table class="kv-trv-table">
+            <thead>
+              <tr>
+                <th>Khung giờ (Sáng)</th>
+                <th class="right">Vào</th>
+                <th class="right">Ra</th>
+                <th class="right">Tổng</th>
+                <th>Khung giờ (Chiều / Tối)</th>
+                <th class="right">Vào</th>
+                <th class="right">Ra</th>
+                <th class="right">Tổng</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% set h_list = hourly_traffic or [] %}
+              {% for i in range(12) %}
+                {% set am = h_list[i] if h_list|length > i else {'time_range': '%02d:00 - %02d:59'|format(i, i), 'entries': 0, 'exits': 0, 'total': 0} %}
+                {% set pm = h_list[i + 12] if h_list|length > (i + 12) else {'time_range': '%02d:00 - %02d:59'|format(i + 12, i + 12), 'entries': 0, 'exits': 0, 'total': 0} %}
+              <tr class="kv-trv-row">
+                <td>{{ am.time_range }}</td>
+                <td class="right">{{ "{:,}".format(am.entries).replace(",", ".") }}</td>
+                <td class="right">{{ "{:,}".format(am.exits).replace(",", ".") }}</td>
+                <td class="right"><b>{{ "{:,}".format(am.total).replace(",", ".") }}</b></td>
+                <td>{{ pm.time_range }}</td>
+                <td class="right">{{ "{:,}".format(pm.entries).replace(",", ".") }}</td>
+                <td class="right">{{ "{:,}".format(pm.exits).replace(",", ".") }}</td>
+                <td class="right"><b>{{ "{:,}".format(pm.total).replace(",", ".") }}</b></td>
+              </tr>
+              {% endfor %}
+              {% set tot_in = (h_list|sum(attribute='entries')) if h_list else 0 %}
+              {% set tot_out = (h_list|sum(attribute='exits')) if h_list else 0 %}
+              <tr class="kv-trv-total">
+                <td colspan="4">Tổng cộng 24 giờ</td>
+                <td class="right" colspan="4">
+                  Vào: {{ "{:,}".format(tot_in).replace(",", ".") }} ·
+                  Ra: {{ "{:,}".format(tot_out).replace(",", ".") }} ·
+                  Tổng: {{ "{:,}".format(tot_in + tot_out).replace(",", ".") }} lượt
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
           <div class="kv-trv-section-title">Chi tiết lượt xe trong kỳ ({{ records|length }} lượt)</div>
           <table class="kv-trv-table">
             <thead>
@@ -349,7 +373,122 @@
         {% endif %}
       </div>
     </section>
+    <section class="panel chart-card" style="margin-top:16px;">
+      <div class="panel-heading">
+        <div>
+          <h2>Lưu lượng xe vào / ra theo từng giờ (00:00 – 23:00)</h2>
+          <p>Số liệu thực tế từ SQLite · Kỳ báo cáo: {{ range_label }} · Cổng: {{ selected_gate_filter or 'Tất cả các cổng' }}</p>
+        </div>
+        <div class="chart-legend">
+          <span><i class="dot blue"></i>Lượt vào</span>
+          <span><i class="dot" style="background:#1ca7ec;"></i>Lượt ra</span>
+        </div>
+      </div>
+
+      <div class="kv-stat-hourly-chart-wrap">
+        <div class="kv-stat-hourly-tooltip" id="kv-stat-hourly-tooltip" hidden></div>
+        <svg id="kv-stat-hourly-svg" viewBox="0 0 720 230" style="width:100%;height:100%;overflow:visible;" role="img" aria-label="Biểu đồ lưu lượng xe theo 24 giờ"></svg>
+      </div>
+
+      {% set h_list = hourly_traffic or [] %}
+      {% set max_total = (h_list|map(attribute='total')|max) if h_list else 0 %}
+      {% set sum_in = (h_list|sum(attribute='entries')) if h_list else 0 %}
+      {% set sum_out = (h_list|sum(attribute='exits')) if h_list else 0 %}
+
+      <div class="kv-hourly-tables-grid">
+        {% for half_label, start_idx in [('Sáng (00:00 – 11:59)', 0), ('Chiều / Tối (12:00 – 23:59)', 12)] %}
+        <table class="kv-hourly-table">
+          <thead>
+            <tr>
+              <th>{{ half_label }}</th>
+              <th class="right">Vào</th>
+              <th class="right">Ra</th>
+              <th class="right">Tổng</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for i in range(start_idx, start_idx + 12) %}
+              {% set item = h_list[i] if h_list|length > i else {'time_range': '%02d:00 - %02d:59'|format(i, i), 'entries': 0, 'exits': 0, 'total': 0} %}
+              {% set is_peak = (max_total > 0 and item.total == max_total) %}
+              {% set bar_pct = ((item.total * 100 / max_total)|round|int) if max_total > 0 else 0 %}
+              <tr class="{% if is_peak %}is-peak{% endif %}">
+                <td>
+                  {{ item.time_range }}
+                  {% if is_peak %}<span class="kv-hourly-peak-badge">Cao điểm</span>{% endif %}
+                  <div class="kv-hourly-mini-bar"><div class="kv-hourly-mini-fill" style="width:{{ bar_pct }}%;"></div></div>
+                </td>
+                <td class="right">{{ "{:,}".format(item.entries).replace(",", ".") }}</td>
+                <td class="right">{{ "{:,}".format(item.exits).replace(",", ".") }}</td>
+                <td class="right"><b>{{ "{:,}".format(item.total).replace(",", ".") }}</b></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endfor %}
+      </div>
+
+      <div class="kv-hourly-totals-bar">
+        <span>Tổng cộng 24 giờ ({{ range_label }}):</span>
+        <span>
+          Vào: <strong>{{ "{:,}".format(sum_in).replace(",", ".") }}</strong> lượt ·
+          Ra: <strong>{{ "{:,}".format(sum_out).replace(",", ".") }}</strong> lượt ·
+          Tổng: <strong>{{ "{:,}".format(sum_in + sum_out).replace(",", ".") }}</strong> lượt xe
+        </span>
+      </div>
+    </section>
+
+    <script>
+      (function () {
+        var svg = document.getElementById('kv-stat-hourly-svg');
+        var tooltip = document.getElementById('kv-stat-hourly-tooltip');
+        if (!svg) return;
+        var list = {{ (hourly_traffic or [])|tojson }};
+        var ns = 'http://www.w3.org/2000/svg';
+        function fmtNum(n) { return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.'); }
+        function el(tag, attrs, text) {
+          var node = document.createElementNS(ns, tag);
+          if (attrs) Object.keys(attrs).forEach(function (k) { node.setAttribute(k, String(attrs[k])); });
+          if (text !== undefined) node.textContent = String(text);
+          return node;
+        }
+        var maxVal = 4;
+        list.forEach(function (it) { maxVal = Math.max(maxVal, Number(it.entries) || 0, Number(it.exits) || 0); });
+        var yMax = Math.ceil(maxVal / 4) * 4;
+        var left = 42, right = 706, top = 26, bottom = 190, plotW = right - left, plotH = bottom - top;
+
+        [0, 0.25, 0.5, 0.75, 1].forEach(function (r) {
+          var y = Math.round(bottom - r * plotH);
+          svg.appendChild(el('line', { x1: left, y1: y, x2: right, y2: y, stroke: '#edf2f9', 'stroke-dasharray': r === 0 ? '' : '3 3' }));
+          svg.appendChild(el('text', { x: left - 8, y: y + 4, 'text-anchor': 'end', fill: '#90a2ba', 'font-size': 11 }, fmtNum(Math.round(yMax * r))));
+        });
+
+        var slotW = plotW / 24;
+        var barW = Math.max(5, Math.min(10, Math.floor((slotW - 6) / 2)));
+        list.forEach(function (item, idx) {
+          var cx = left + idx * slotW + slotW / 2;
+          var inV = Number(item.entries) || 0, outV = Number(item.exits) || 0;
+          var inH = inV > 0 ? Math.max(3, Math.round((inV / yMax) * plotH)) : 0;
+          var outH = outV > 0 ? Math.max(3, Math.round((outV / yMax) * plotH)) : 0;
+          if (inH > 0) svg.appendChild(el('rect', { x: (cx - barW - 1).toFixed(1), y: bottom - inH, width: barW, height: inH, rx: 2, fill: '#0070f4' }));
+          if (outH > 0) svg.appendChild(el('rect', { x: (cx + 1).toFixed(1), y: bottom - outH, width: barW, height: outH, rx: 2, fill: '#1ca7ec' }));
+          if (idx % 2 === 0 || idx === 23) {
+            svg.appendChild(el('text', { x: cx.toFixed(1), y: bottom + 18, 'text-anchor': 'middle', fill: '#90a2ba', 'font-size': 10.5 }, (idx < 10 ? '0' : '') + idx + 'h'));
+          }
+          var hit = el('rect', { x: (left + idx * slotW).toFixed(1), y: top, width: slotW.toFixed(1), height: plotH, class: 'kv-stat-hourly-hit' });
+          hit.addEventListener('mouseenter', function () {
+            if (!tooltip) return;
+            tooltip.textContent = (item.time_range || '') + ': ' + fmtNum(inV) + ' vào · ' + fmtNum(outV) + ' ra';
+            tooltip.hidden = false;
+          });
+          hit.addEventListener('mouseleave', function () { if (tooltip) tooltip.hidden = true; });
+          svg.appendChild(hit);
+        });
+      })();
+    </script>
     {% endif %}
   </div>
 </div>
+{% endblock %}
+{% block extra_js %}
+<script src="/static/js/time-filter.js" defer></script>
 {% endblock %}

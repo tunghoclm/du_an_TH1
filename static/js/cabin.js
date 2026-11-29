@@ -1293,10 +1293,19 @@
 
         function refreshLaneControls(dir) {
             const busy = Boolean(laneBusy.get(dir));
+            const manualInput = document.querySelector(`[data-lane-manual="${dir}"]`);
+            const isManual = manualInput?.value === '1';
+            const reasonInput = document.querySelector(`[data-lane-reason="${dir}"]`);
+            const plateInput = document.querySelector(`[data-lane-plate="${dir}"]`);
+            const checkedInput = document.querySelector(`[data-lane-checked="${dir}"]`);
+            const norm = s => (s || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+            const reasonOk = !isManual || ((reasonInput?.value || '').trim().length >= 3);
+            const plateOk = !isManual || (norm(plateInput?.value) === norm(checkedInput?.value) && norm(checkedInput?.value).length >= 4);
+
             document.querySelectorAll(`[data-lane-submit="${dir}"]`).forEach(b => {
-                b.disabled = busy || !laneCanConfirm.get(dir);
+                b.disabled = busy || !laneCanConfirm.get(dir) || !reasonOk || !plateOk;
             });
-            document.querySelectorAll(`[data-lane-recognize="${dir}"], [data-lane-recheck="${dir}"]`).forEach(b => {
+            document.querySelectorAll(`[data-lane-recognize="${dir}"], [data-lane-recheck="${dir}"], [data-lane-manual-check="${dir}"]`).forEach(b => {
                 b.disabled = busy;
             });
             const capBtn = document.querySelector(`[data-lane-capture="${dir}"]`);
@@ -1716,7 +1725,7 @@
                 const res = await fetch(form.action, { method: 'POST', body: fd });
                 const data = await readLaneJson(res);
                 const latest = isLatestLaneSeq(dir, seq);
-                if (action === 'recognize' || !data.ok) {
+                if (action === 'recognize' || action === 'manual_check' || !data.ok) {
                     if (latest) applyLaneResult(dir, data);
                     return;
                 }
@@ -1750,6 +1759,7 @@
             const checkedInput = document.querySelector(`[data-lane-checked="${dir}"]`);
             const plateInput = document.querySelector(`[data-lane-plate="${dir}"]`);
             const noteInput = document.querySelector(`[data-lane-note="${dir}"]`);
+            const reasonInput = document.querySelector(`[data-lane-reason="${dir}"]`);
             const fileInput = document.querySelector(`[data-lane-file="${dir}"]`);
             const previewImg = document.querySelector(`[data-lane-preview="${dir}"]`);
             const camEmpty = document.querySelector(`[data-lane-cam-empty="${dir}"]`);
@@ -1758,6 +1768,8 @@
             if (checkedInput) checkedInput.value = '';
             if (plateInput) plateInput.value = '';
             if (noteInput) noteInput.value = '';
+            if (reasonInput) reasonInput.value = '';
+            document.querySelectorAll(`[data-lane-reason-chip="${dir}"]`).forEach(c => c.classList.remove('is-selected'));
             if (fileInput) fileInput.value = '';
             if (previewImg) { previewImg.hidden = true; previewImg.src = ''; }
             if (camEmpty && !laneStreams.get(dir) && !laneIpStreams.get(dir)) camEmpty.hidden = false;
@@ -1779,11 +1791,52 @@
                 });
                 const camCtrl = document.querySelector(`[data-lane-controls-camera="${dir}"]`);
                 const upCtrl = document.querySelector(`[data-lane-controls-upload="${dir}"]`);
+                const manCtrl = document.querySelector(`[data-lane-controls-manual="${dir}"]`);
                 const srcInput = document.querySelector(`[data-lane-source="${dir}"]`);
+                const manInput = document.querySelector(`[data-lane-manual="${dir}"]`);
+                const reasonInput = document.querySelector(`[data-lane-reason="${dir}"]`);
+                const tokenInput = document.querySelector(`[data-lane-token="${dir}"]`);
+                const checkedInput = document.querySelector(`[data-lane-checked="${dir}"]`);
                 if (camCtrl) camCtrl.hidden = mode !== 'camera';
                 if (upCtrl) upCtrl.hidden = mode !== 'upload';
+                if (manCtrl) manCtrl.hidden = mode !== 'manual';
                 if (srcInput) srcInput.value = mode;
-                if (mode === 'upload') stopLaneCamera(dir);
+                if (manInput) manInput.value = mode === 'manual' ? '1' : '0';
+                if (reasonInput) reasonInput.disabled = mode !== 'manual';
+                if (mode !== 'camera') stopLaneCamera(dir);
+                if (mode === 'manual') {
+                    if (tokenInput) tokenInput.value = '';
+                    if (checkedInput) checkedInput.value = '';
+                    setLaneButtonsEnabled(dir, false);
+                }
+                refreshLaneControls(dir);
+            });
+        });
+
+        document.querySelectorAll('[data-lane-manual-check]').forEach(btn => {
+            btn.addEventListener('click', () => submitLaneAction(btn.dataset.laneManualCheck, 'manual_check'));
+        });
+        document.querySelectorAll('[data-lane-reason-chip]').forEach(chip => {
+            chip.addEventListener('click', () => {
+                const dir = chip.dataset.laneReasonChip;
+                const val = chip.dataset.reasonValue || '';
+                document.querySelectorAll(`[data-lane-reason-chip="${dir}"]`).forEach(c => c.classList.toggle('is-selected', c === chip));
+                const reasonInput = document.querySelector(`[data-lane-reason="${dir}"]`);
+                if (reasonInput) {
+                    if (val === 'Lý do khác') {
+                        reasonInput.value = '';
+                        reasonInput.focus();
+                    } else {
+                        reasonInput.value = val;
+                    }
+                }
+                refreshLaneControls(dir);
+            });
+        });
+        document.querySelectorAll('[data-lane-reason], [data-lane-plate]').forEach(inp => {
+            inp.addEventListener('input', () => {
+                const dir = inp.dataset.laneReason || inp.dataset.lanePlate;
+                if (dir) refreshLaneControls(dir);
             });
         });
 

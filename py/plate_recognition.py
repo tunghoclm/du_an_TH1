@@ -1,10 +1,9 @@
-"""YOLO + EasyOCR, with bounded live/accurate profiles and optional cloud fallback.
+"""Local YOLO + EasyOCR plate recognition with bounded live/accurate profiles.
 
 Clear plate rows bypass CRAFT. Uncertain uploads try geometric and lighting
 alternatives. Coordinates stay in the original image; shared models are locked.
 """
 from collections import Counter, namedtuple
-import logging
 import os
 import threading
 import time
@@ -13,11 +12,10 @@ import cv2
 import easyocr
 import torch
 
-import plate_api
 import plate_preprocess
 import plate_yolo
 from config import EASYOCR_DIR
-from plate_utils import plate_key, assemble_plate, normalize_plate, fix_ocr_plate, is_valid_plate_format
+from plate_utils import plate_key, assemble_plate, is_valid_plate_format
 
 _Cand = namedtuple('_Cand', 'text conf img rect rows engine', defaults=['easyocr'])
 _INFERENCE_LOCK = threading.RLock()
@@ -27,7 +25,6 @@ _reader = easyocr.Reader(['en'], gpu=torch.cuda.is_available() if _gpu == 'auto'
 PLATE_ALLOWLIST = 'ABCDEFGHKLMNPRSTUVXYZ0123456789-.'
 PAD_FRAC = 0.15
 MAX_OCR_SIDE = 640
-LOG = logging.getLogger(__name__)
 
 
 def clean_plate_text(text):
@@ -184,26 +181,6 @@ def _fast_crop(img, rect, detection, ratio, yolo):
     return _best(candidates + [candidate])
 
 
-def _recognize_api(img, image_path, fast=False):
-    if not plate_api.is_enabled() or (fast and os.environ.get('PLATE_API_CAMERA', '0') != '1'):
-        return None
-    try:
-        raw, rect, score = plate_api.recognize(image_path, min_interval=3 if fast else 0)
-    except plate_api.ApiUnavailable:
-        return None
-    except Exception as error:
-        LOG.warning('Plate API unavailable; using local OCR (%s)', type(error).__name__)
-        return None
-    plate = fix_ocr_plate(normalize_plate(raw))
-    if not is_valid_plate_format(plate) or score < plate_api.min_score():
-        return None
-    if rect:
-        rect = _expand_rect(rect, 0, img.shape)
-        if rect[2] < 1 or rect[3] < 1:
-            rect = None
-    return _Cand(plate, float(score), crop_plate(img, rect), rect, [raw], 'plate-recognizer')
-
-
 def _local(img, fast=False):
     # Detect on a bounded copy; OCR the original crop, preserving 4K detail.
     ratio = min(1.0, (1280 if fast else 1920) / max(img.shape[:2]))
@@ -275,16 +252,8 @@ def _run(image_path, fast=False, *, camera=False):
     img = cv2.imread(image_path)
     if img is None:
         raise ValueError('Cannot read image')
-    mode = os.environ.get('PLATE_API_MODE', 'fallback').strip().lower()
-    allow_api = not camera or os.environ.get('PLATE_API_CAMERA', '0') == '1'
     with _INFERENCE_LOCK:
-        result = _recognize_api(img, image_path, fast) if mode == 'first' and allow_api else None
-        if result is None:
-            result = _local(img, fast)
-            if allow_api and mode not in ('off', 'first') and (not _valid(result) or result.conf < 0.80):
-                remote = _recognize_api(img, image_path, fast)
-                if remote is not None:
-                    result = remote
+        result = _local(img, fast)
     return result, img, round((time.perf_counter() - started) * 1000)
 
 

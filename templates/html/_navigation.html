@@ -164,16 +164,26 @@
     </div>
     {% endif %}
 
+    {% if _is_staff %}
     <div class="dropdown-wrap" data-header-dropdown>
-      <button type="button" class="header-icon" id="notif-btn" aria-label="Thông báo" aria-controls="notif-popover" aria-expanded="false">
+      <button type="button" class="header-icon" id="notif-btn" aria-label="Cảnh báo vận hành" aria-controls="notif-popover" aria-expanded="false">
         <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21h4"/></svg>
+        <span class="notif-badge" id="alert-bell-badge" aria-live="polite" hidden></span>
       </button>
-      <div class="popover topbar-popover notifications" id="notif-popover" hidden>
-        <h3>Thông báo <span class="count-pill">2</span></h3>
-        <a href="{{ url_for('parking') }}"><span class="notice-dot"></span><div><b>Sơ đồ bãi đỗ xe trực tuyến</b><small>Trạng thái các phân khu được đồng bộ thời gian thực</small></div></a>
-        <a href="{{ url_for('history') }}"><span class="notice-dot"></span><div><b>Nhật ký vào / ra</b><small>Tra cứu lịch sử phương tiện và chi tiết thu phí</small></div></a>
+      <div class="popover topbar-popover notifications op-notif-popover" id="notif-popover" hidden>
+        <div class="op-notif-head">
+          <h3>Cảnh báo vận hành <span class="count-pill" id="op-notif-count-pill">0</span></h3>
+          <span class="op-conn-pill" id="op-notif-conn" hidden>Mất kết nối</span>
+        </div>
+        <div class="op-notif-list" id="op-notif-list" aria-live="polite">
+          <div class="op-empty-state">Đang tải cảnh báo...</div>
+        </div>
+        <div class="op-notif-foot">
+          <a href="{{ url_for('index') }}#op-alerts-section">Xem tất cả</a>
+        </div>
       </div>
     </div>
+    {% endif %}
 
     <div class="dropdown-wrap" data-header-dropdown>
       <button type="button" class="header-icon" id="help-btn" aria-label="Trợ giúp" aria-controls="help-popover" aria-expanded="false">

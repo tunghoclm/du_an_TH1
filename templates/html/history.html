@@ -1,12 +1,13 @@
 {% extends "_layout.html" %}
+{% from "_time_filter.html" import render_time_filter %}
 {% set active_page = 'history' %}
-{% set has_time_range = (time_from or time_to) %}
 
 {% block title %}Lịch sử vào / ra — Smart Parking{% endblock %}
 {% block breadcrumb %}Lịch sử vào / ra{% endblock %}
 {% block body_class %}invoice-screen{% endblock %}
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('css_files', filename='invoices.css') }}">
+<link rel="stylesheet" href="/css/time_filter.css">
 <link rel="stylesheet" href="/css/history.css">
 {% endblock %}
 
@@ -31,7 +32,7 @@
     <div class="invoice-actions">
       <button type="button" class="invoice-action invoice-mobile-filter" id="history-filter-toggle" aria-expanded="false" aria-controls="history-filter-sidebar">{{ icon('filter') }} Bộ lọc</button>
       {% if not current_user_role in ('admin', 'manager') or has_perm('history.export') %}
-        <a href="{{ url_for('history_export', plate=keyword, status=status_filter, gate=gate_filter, area=area_filter, vehicle_type=vt_filter, date=date_filter, time_from=time_from, time_to=time_to) }}" class="invoice-action" aria-label="Xuất file Excel">{{ icon('export') }} <span>Xuất file</span></a>
+        <a href="{{ url_for('history_export', plate=keyword, status=status_filter, gate=gate_filter, area=area_filter, vehicle_type=vt_filter, range=range_filter, from=from_filter, to=to_filter, time_field=time_field) }}" class="invoice-action" aria-label="Xuất file Excel">{{ icon('export') }} <span>Xuất file</span></a>
       {% endif %}
       <details class="invoice-column-picker">
         <summary class="invoice-action invoice-action-square" aria-label="Cài đặt cột" title="Cài đặt cột">{{ icon('columns') }}</summary>
@@ -97,36 +98,14 @@
           </select>
         </div>
 
-        <div class="invoice-filter-group">
-          <label for="date">Ngày ghi nhận</label>
-          <input type="date" id="date" name="date" value="{{ date_filter }}">
-        </div>
+        {{ render_time_filter('history', range_filter, period_label, period_groups, custom_from, custom_to, default_quick='all', time_from=time_from, time_to=time_to) }}
 
         <div class="invoice-filter-group">
-          <label for="history-period">Khung giờ</label>
-          <select id="history-period" aria-label="Chọn khung giờ">
-            <option value="" {% if not selected_period %}selected{% endif %}>Tất cả khung giờ</option>
-            {% for p in time_periods %}
-              <option value="{{ p.id }}"
-                      data-start="{{ p.start_value }}"
-                      data-end="{{ p.end_value }}"
-                      {% if selected_period == (p.id|string) %}selected{% endif %}>
-                {{ p.name }} ({{ p.start_value }} – {{ p.end_value }})
-              </option>
-            {% endfor %}
-            <option value="custom" {% if selected_period == 'custom' %}selected{% endif %}>Tùy chỉnh giờ...</option>
+          <label for="history-time-field">Lọc thời gian theo</label>
+          <select id="history-time-field" name="time_field" data-history-auto-submit>
+            <option value="entry"{% if time_field != 'exit' %} selected{% endif %}>Thời gian vào bãi</option>
+            <option value="exit"{% if time_field == 'exit' %} selected{% endif %}>Thời gian ra bãi</option>
           </select>
-        </div>
-
-        <div id="history-time-fields" class="history-time-range" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;" {% if not has_time_range %}hidden{% endif %}>
-          <div class="form-field">
-            <label for="time-from" style="font-size:12px;">Từ giờ</label>
-            <input type="time" id="time-from" name="time_from" value="{{ time_from }}" {% if not has_time_range %}disabled{% endif %}>
-          </div>
-          <div class="form-field">
-            <label for="time-to" style="font-size:12px;">Đến giờ</label>
-            <input type="time" id="time-to" name="time_to" value="{{ time_to }}" {% if not has_time_range %}disabled{% endif %}>
-          </div>
         </div>
 
         <button type="submit" class="invoice-action invoice-action-primary invoice-apply">Áp dụng bộ lọc</button>
@@ -262,7 +241,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/js/history-filter.js"></script>
+<script src="/static/js/time-filter.js" defer></script>
 <script>
   (function () {
     document.querySelectorAll('[data-history-auto-submit]').forEach(function (el) {

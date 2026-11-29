@@ -34,6 +34,7 @@
 .invoice-time-filter { min-width: 0; margin: 0 0 25px; padding: 0; border: 0; }
 .invoice-time-filter legend { margin-bottom: 13px; padding: 0; font-size: 13px; font-weight: 600; }
 .invoice-time-choice { display: flex; align-items: center; gap: 11px; margin-bottom: 10px; }
+.invoice-time-choice[hidden] { display: none; }
 .invoice-time-choice > input { flex: 0 0 18px; width: 18px; height: 18px; margin: 0; padding: 0; accent-color: #0074ff; box-shadow: none; }
 .invoice-time-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; min-height: 36px; padding: 7px 10px; border: 1px solid #d8dfe8; border-radius: 11px; background: #fff; color: #414d5c; text-align: left; font-size: 13px; font-weight: 400; line-height: 20px; }
 .invoice-time-trigger.is-selected, .invoice-time-trigger[aria-expanded="true"] { border-color: #0875f9; color: #27313c; }
