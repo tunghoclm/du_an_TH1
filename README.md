@@ -66,16 +66,16 @@ smart_parking/
 
 ## 2. Cài đặt (CHỈ LÀM 1 LẦN DUY NHẤT)
 
-### Tải mã nguồn từ nhánh `tung`
+### Tải mã nguồn từ nhánh `main`
 
 Cài Python (trên Windows chọn **Add Python to PATH**) và Git, sau đó chạy:
 
 ```bash
-git clone --branch tung --single-branch https://github.com/tunghoclm/du_an_TH1.git
+git clone --branch main --single-branch https://github.com/tunghoclm/du_an_TH1.git
 cd du_an_TH1
 ```
 
-Nếu tải ZIP trên GitHub, chọn nhánh **tung**, bấm **Code → Download ZIP**, rồi giải nén
+Nếu tải ZIP trên GitHub, chọn nhánh **main**, bấm **Code → Download ZIP**, rồi giải nén
 và mở terminal trong thư mục chứa `app.py`. Các lệnh `cd smart_parking` bên dưới
 chỉ là ví dụ; dùng tên thư mục vừa tải về.
 
@@ -130,11 +130,11 @@ Mở trình duyệt tại: **http://localhost:5000**
 
 ### Cập nhật để kiểm thử bản mới
 
-Nếu đã tải dự án trước đó, cập nhật nhánh `tung` rồi cài lại các thư viện mới:
+Nếu đã tải dự án trước đó, cập nhật nhánh `main` rồi cài lại các thư viện mới:
 
 ```bash
-git switch tung
-git pull --ff-only origin tung
+git switch main
+git pull --ff-only origin main
 ```
 
 **Windows:**
