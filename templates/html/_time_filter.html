@@ -1,0 +1,67 @@
+{% macro render_time_filter(prefix, range_value, period_label, period_groups, custom_from, custom_to, default_quick='today', legend_label='Thời gian', show_apply=false, time_from='', time_to='') -%}
+{% set is_custom = (range_value == 'custom') %}
+{% set is_quick = not is_custom %}
+{% set is_hms = is_quick and (time_from or time_to) %}
+<fieldset class="kv-time-filter" data-kv-time-filter data-default-quick="{{ default_quick }}" aria-label="{{ legend_label }}">
+  <legend>{{ legend_label }}</legend>
+  <input type="hidden" id="{{ prefix }}-range" name="range" value="{{ range_value }}" data-tf-range>
+
+  <div class="kv-time-choice">
+    <input type="radio" id="{{ prefix }}-time-quick" name="time_mode" value="quick" data-tf-quick-radio aria-label="Chọn thời gian nhanh"{% if is_quick %} checked{% endif %}>
+    <button type="button" class="kv-time-trigger{% if is_quick %} is-selected{% endif %}" id="{{ prefix }}-period-toggle" data-tf-quick-btn popovertarget="{{ prefix }}-period-popover" aria-haspopup="dialog" aria-expanded="false" aria-controls="{{ prefix }}-period-popover">
+      <span>{{ period_label }}</span>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>
+    </button>
+  </div>
+
+  <section class="kv-period-popover" id="{{ prefix }}-period-popover" data-tf-popover popover="auto" role="dialog" aria-label="Chọn khoảng thời gian">
+    <div class="kv-period-grid">
+      {% for heading, options in period_groups %}
+      <div class="kv-period-column">
+        <h2>{{ heading }}</h2>
+        {% for value, label in options %}
+        <button type="submit" name="range_choice" value="{{ value }}" data-tf-period="{{ value }}" class="kv-period-pill{% if range_value == value %} is-selected{% endif %}" aria-pressed="{{ 'true' if range_value == value else 'false' }}">{{ label }}</button>
+        {% endfor %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <!-- Lựa chọn lọc thêm theo giờ / phút / giây (checkbox kết hợp với mốc nhanh) -->
+  <div class="kv-time-choice" data-tf-hms-row{% if is_custom %} hidden{% endif %}>
+    <input type="checkbox" id="{{ prefix }}-time-hms" data-tf-hms-checkbox aria-label="Lọc thêm theo giờ/phút/giây"{% if is_hms %} checked{% endif %}{% if is_custom %} disabled{% endif %}>
+    <button type="button" class="kv-time-trigger kv-time-custom-trigger{% if is_hms %} is-selected{% endif %}" id="{{ prefix }}-hms-toggle" data-tf-hms-btn aria-expanded="{{ 'true' if is_hms else 'false' }}" aria-controls="{{ prefix }}-hms-fields">
+      <span>Theo giờ / phút / giây</span>
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+    </button>
+  </div>
+
+  <div class="kv-custom-dates" id="{{ prefix }}-hms-fields" data-tf-hms-fields{% if not is_hms %} hidden{% endif %}>
+    <label for="{{ prefix }}-time-from">Từ giờ (giờ:phút:giây)</label>
+    <input type="time" step="1" id="{{ prefix }}-time-from" name="time_from" value="{{ time_from }}"{% if not is_hms %} disabled{% endif %}>
+    <label for="{{ prefix }}-time-to">Đến giờ (giờ:phút:giây)</label>
+    <input type="time" step="1" id="{{ prefix }}-time-to" name="time_to" value="{{ time_to }}"{% if not is_hms %} disabled{% endif %}>
+    {% if show_apply %}
+    <button type="submit" class="btn btn-primary btn-sm" style="width:100%;justify-content:center;margin-top:4px;">Áp dụng</button>
+    {% endif %}
+  </div>
+
+  <div class="kv-time-choice">
+    <input type="radio" id="{{ prefix }}-time-custom" name="time_mode" value="custom" data-tf-custom-radio aria-label="Chọn khoảng thời gian riêng"{% if is_custom %} checked{% endif %}>
+    <button type="button" class="kv-time-trigger kv-time-custom-trigger{% if is_custom %} is-selected{% endif %}" id="{{ prefix }}-custom-toggle" data-tf-custom-btn aria-expanded="{{ 'true' if is_custom else 'false' }}" aria-controls="{{ prefix }}-custom-dates">
+      <span>Lựa chọn khác</span>
+      <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>
+    </button>
+  </div>
+
+  <div class="kv-custom-dates" id="{{ prefix }}-custom-dates" data-tf-dates{% if not is_custom %} hidden{% endif %}>
+    <label for="{{ prefix }}-from">Từ ngày giờ (giờ:phút:giây)</label>
+    <input type="datetime-local" step="1" id="{{ prefix }}-from" name="from" value="{{ custom_from }}"{% if is_custom %} required{% endif %}>
+    <label for="{{ prefix }}-to">Đến ngày giờ (giờ:phút:giây)</label>
+    <input type="datetime-local" step="1" id="{{ prefix }}-to" name="to" value="{{ custom_to }}"{% if is_custom %} required{% endif %}>
+    {% if show_apply %}
+    <button type="submit" class="btn btn-primary btn-sm" style="width:100%;justify-content:center;margin-top:4px;">Áp dụng</button>
+    {% endif %}
+  </div>
+</fieldset>
+{%- endmacro %}

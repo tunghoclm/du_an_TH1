@@ -1,0 +1,784 @@
+{% extends "_layout.html" %}
+{% set active_page = 'dashboard' %}
+
+{% block title %}Tổng quan bãi xe — Smart Parking{% endblock %}
+{% block breadcrumb %}Tổng quan{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="/css/index.css">
+{% endblock %}
+
+{% block content %}
+{% set occ_rate = ((counts.occupied * 100 / counts.total)|round|int) if counts.total else 0 %}
+
+<div class="kv-dash-sheet">
+  <div class="kv-dash-grid">
+    <!-- CỘT CHÍNH BÊN TRÁI -->
+    <div class="kv-dash-main">
+      <!-- Header -->
+      <div class="kv-dash-header">
+        <div class="kv-dash-title-wrap">
+          <h1>Tổng quan bãi xe</h1>
+        </div>
+        <div class="heading-actions">
+          <div class="kv-gate-filter" id="kv-dash-gate-filter">
+            <div class="kv-gate-filter-control" id="kv-dash-gate-control">
+              <input type="text"
+                     id="kv-dash-gate-input"
+                     role="combobox"
+                     aria-expanded="false"
+                     aria-controls="kv-dash-gate-listbox"
+                     autocomplete="off"
+                     value="{{ gate_filter_label }}"
+                     placeholder="Tất cả các cổng"
+                     aria-label="Lọc theo cổng">
+              <button type="button" class="kv-gate-filter-chevron" id="kv-dash-gate-toggle" aria-label="Mở danh sách cổng" tabindex="-1">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+            </div>
+            <div class="kv-gate-filter-menu" id="kv-dash-gate-menu" role="menu" hidden>
+              <div class="kv-gate-filter-list" id="kv-dash-gate-listbox" role="listbox" aria-multiselectable="true">
+                {% for gname in gate_options %}
+                {% set is_sel = gname in selected_gates %}
+                <button type="button"
+                        class="kv-gate-filter-option{% if is_sel %} is-selected{% endif %}"
+                        role="option"
+                        aria-selected="{{ 'true' if is_sel else 'false' }}"
+                        data-gate-option="{{ gname }}">
+                  <span>{{ gname }}</span>
+                  <svg class="kv-gate-check" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                </button>
+                {% endfor %}
+                <div class="kv-gate-filter-empty" id="kv-dash-gate-empty" hidden>Không tìm thấy cổng phù hợp</div>
+              </div>
+              <div class="kv-gate-filter-footer">
+                <button type="button" class="kv-gate-reset-btn" id="kv-dash-gate-reset">Đặt lại</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="segmented" id="kv-dash-range-tabs">
+            <a href="{{ url_for('index', range='today') }}" data-range="today" class="{% if range_key == 'today' %}selected{% endif %}">Hôm nay</a>
+            <a href="{{ url_for('index', range='7days') }}" data-range="7days" class="{% if range_key == '7days' %}selected{% endif %}">7 ngày</a>
+            <a href="{{ url_for('index', range='30days') }}" data-range="30days" class="{% if range_key == '30days' %}selected{% endif %}">30 ngày</a>
+          </div>
+          <form method="get" action="{{ url_for('index') }}" class="dashboard-filter-form" id="kv-dash-date-form">
+            <input type="hidden" name="range" value="custom">
+            <input type="hidden" name="gates" id="kv-dash-gates-hidden" value="{{ 'all' if all_gates_selected else (selected_gates|join(',') if selected_gates else 'none') }}">
+            <label class="date-control">
+              <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+              <input type="date" name="from" value="{{ date_from }}" max="{{ today_iso }}" onchange="this.form.to.value=this.value; this.form.submit();" aria-label="Chọn ngày xem báo cáo">
+              <input type="hidden" name="to" value="{{ date_to }}">
+            </label>
+          </form>
+        </div>
+      </div>
+
+      <!-- Hàng 1: 3 thẻ KPI tổng quan -->
+      <div class="kv-kpi-row">
+        <div class="kv-kpi-card is-blue">
+          <div class="kv-kpi-head">
+            <span>Doanh thu (<span data-dash="range_label">{{ range_label }}</span>)</span>
+            <small>VNĐ</small>
+          </div>
+          <div class="kv-kpi-hero">
+            <strong data-dash="period_revenue">{{ "{:,}".format(stats.period_revenue).replace(",", ".") }} ₫</strong>
+            <span><span data-dash="period_exits">{{ stats.period_exits }}</span> lượt xe đã thanh toán</span>
+          </div>
+          <div class="kv-kpi-foot">
+            <div>
+              <span>Vé lượt</span>
+              <b data-dash="period_parking_revenue">{{ "{:,}".format(stats.period_parking_revenue).replace(",", ".") }} ₫</b>
+            </div>
+            <div>
+              <span>Vé tháng</span>
+              <b data-dash="period_month_revenue">{{ "{:,}".format(stats.period_month_revenue).replace(",", ".") }} ₫</b>
+            </div>
+          </div>
+        </div>
+
+        <div class="kv-kpi-card is-green">
+          <div class="kv-kpi-head">
+            <span>Lưu lượng xe (<span data-dash="range_label">{{ range_label }}</span>)</span>
+            <small>Lượt</small>
+          </div>
+          <div class="kv-kpi-hero">
+            <strong><span data-dash="period_records">{{ stats.period_records }}</span> lượt</strong>
+            <span><span data-dash="period_entries">{{ stats.period_entries }}</span> vào · <span data-dash="period_exits">{{ stats.period_exits }}</span> ra</span>
+          </div>
+          <div class="kv-kpi-foot">
+            <div>
+              <span>Xe vào bãi</span>
+              <b data-dash="period_entries">{{ stats.period_entries }}</b>
+            </div>
+            <div>
+              <span>Xe ra bãi</span>
+              <b data-dash="period_exits">{{ stats.period_exits }}</b>
+            </div>
+          </div>
+        </div>
+
+        <div class="kv-kpi-card is-amber">
+          <div class="kv-kpi-head">
+            <span>Tỷ lệ lấp đầy bãi xe</span>
+            <small>Hiện tại</small>
+          </div>
+          <div class="kv-kpi-hero">
+            <strong><span data-dash="occ_rate">{{ occ_rate }}</span>%</strong>
+            <span><span data-dash="counts_occupied">{{ counts.occupied }}</span>/<span data-dash="counts_total">{{ counts.total }}</span> vị trí đang có xe</span>
+          </div>
+          <div class="kv-kpi-foot">
+            <div>
+              <span>Chỗ còn trống</span>
+              <b><span data-dash="counts_available">{{ counts.available }}</span> ô</b>
+            </div>
+            <div>
+              <span>Đang bảo trì</span>
+              <b><span data-dash="counts_maintenance">{{ counts.maintenance }}</span> ô</b>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hàng 2: Cảnh báo vận hành -->
+      <section class="op-alerts-section" id="op-alerts-section" aria-label="Cảnh báo vận hành">
+        <div class="op-alerts-header">
+          <div class="op-alerts-title-group">
+            <h2>Cảnh báo vận hành</h2>
+            <span class="op-conn-pill" id="op-alerts-conn-status" hidden>Mất kết nối</span>
+          </div>
+          <div class="op-alerts-header-actions">
+            <div class="op-tab-group" role="tablist" aria-label="Trạng thái cảnh báo">
+              <button type="button" class="op-tab-btn is-active" data-alert-tab="open" role="tab" aria-selected="true">Đang mở</button>
+              <button type="button" class="op-tab-btn" data-alert-tab="acknowledged" role="tab" aria-selected="false">Đã xử lý</button>
+            </div>
+            <button type="button" class="op-gear-btn" id="op-alerts-settings-btn" aria-label="Cấu hình cảnh báo vận hành" title="Cấu hình ngưỡng cảnh báo" hidden>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="op-summary-grid">
+          <button type="button" class="op-summary-card" data-alert-type="long_stay">
+            <span class="op-summary-card-label">Lưu bãi quá lâu</span>
+            <span class="op-summary-card-count" id="op-count-long-stay">0</span>
+          </button>
+          <button type="button" class="op-summary-card" data-alert-type="capacity">
+            <span class="op-summary-card-label">Gần đầy</span>
+            <span class="op-summary-card-count" id="op-count-capacity">0</span>
+          </button>
+          <button type="button" class="op-summary-card" data-alert-type="plate_mismatch">
+            <span class="op-summary-card-label">Biển số không khớp</span>
+            <span class="op-summary-card-count" id="op-count-plate">0</span>
+          </button>
+        </div>
+
+        <div class="op-filters-bar" id="op-alerts-filters">
+          <select id="op-filter-type" class="op-filter-select" aria-label="Lọc theo loại cảnh báo">
+            <option value="all">Tất cả loại</option>
+            <option value="long_stay">Lưu bãi quá lâu</option>
+            <option value="capacity">Gần đầy</option>
+            <option value="plate_mismatch">Biển số không khớp</option>
+          </select>
+          <select id="op-filter-severity" class="op-filter-select" aria-label="Lọc theo mức độ">
+            <option value="all">Tất cả mức độ</option>
+            <option value="critical">Nghiêm trọng</option>
+            <option value="warning">Cảnh báo</option>
+            <option value="info">Thông tin</option>
+          </select>
+        </div>
+
+        <div class="op-alerts-list" id="op-alerts-list" aria-live="polite">
+          <div class="op-empty-state">Đang tải cảnh báo vận hành...</div>
+        </div>
+      </section>
+
+      <dialog class="op-settings-dialog" id="op-alerts-settings-dialog" aria-labelledby="op-settings-title">
+        <form id="op-settings-form" method="dialog">
+          <div class="op-dialog-head">
+            <h3 id="op-settings-title">Cấu hình cảnh báo vận hành</h3>
+            <button type="button" class="op-dialog-close" id="op-settings-close" aria-label="Đóng">×</button>
+          </div>
+          <div class="op-dialog-body">
+            <div class="op-dialog-error" id="op-settings-error" hidden></div>
+            <div class="op-dialog-field">
+              <label for="op-cfg-hours">Ngưỡng xe lưu bãi quá lâu (giờ)</label>
+              <input type="number" id="op-cfg-hours" min="1" max="720" step="1" required>
+              <small>Từ 1 đến 720 giờ (mặc định 24 giờ).</small>
+            </div>
+            <div class="op-dialog-field">
+              <label for="op-cfg-capacity">Ngưỡng bãi / khu gần đầy (%)</label>
+              <input type="number" id="op-cfg-capacity" min="50" max="100" step="1" required>
+              <small>Từ 50% đến 100% (mặc định 85%).</small>
+            </div>
+            <label class="op-dialog-toggle">
+              <input type="checkbox" id="op-cfg-plate-enabled">
+              <span>Bật cảnh báo biển số không khớp tại cổng</span>
+            </label>
+          </div>
+          <div class="op-dialog-foot">
+            <button type="button" class="btn btn-outline btn-sm" id="op-settings-cancel">Hủy</button>
+            <button type="submit" class="btn btn-primary btn-sm">Lưu cấu hình</button>
+          </div>
+        </form>
+      </dialog>
+
+      <!-- Hàng 3: 2 biểu đồ Doanh thu & Lưu lượng -->
+      <div class="kv-dash-two-col">
+        <section class="kv-card">
+          <div class="kv-card-head">
+            <div>
+              <h2>Doanh thu theo nguồn</h2>
+              <p>Phân bổ vé lượt và vé tháng ({{ range_label }})</p>
+            </div>
+          </div>
+          <div class="kv-card-metric">
+            <strong data-dash="period_revenue">{{ "{:,}".format(stats.period_revenue).replace(",", ".") }} ₫</strong>
+            <span>(<span data-dash="period_exits">{{ stats.period_exits }}</span> lượt ra)</span>
+          </div>
+          {% set max_rev = [stats.period_parking_revenue, stats.period_month_revenue, stats.period_revenue, 10000]|max %}
+          {% set h_park = ((stats.period_parking_revenue * 130 / max_rev)|round|int) if stats.period_parking_revenue else 8 %}
+          {% set h_month = ((stats.period_month_revenue * 130 / max_rev)|round|int) if stats.period_month_revenue else 8 %}
+          {% set h_tot = ((stats.period_revenue * 130 / max_rev)|round|int) if stats.period_revenue else 8 %}
+          <div style="width:100%;height:220px;">
+            <svg viewBox="0 0 420 220" style="width:100%;height:100%;overflow:visible;">
+              <line x1="30" y1="40" x2="395" y2="40" stroke="#edf2f9" stroke-dasharray="3 3"/>
+              <line x1="30" y1="90" x2="395" y2="90" stroke="#edf2f9" stroke-dasharray="3 3"/>
+              <line x1="30" y1="140" x2="395" y2="140" stroke="#edf2f9" stroke-dasharray="3 3"/>
+              <line x1="30" y1="180" x2="395" y2="180" stroke="#edf2f9"/>
+
+              <rect id="kv-bar-park" x="65" y="{{ 180 - h_park }}" width="52" height="{{ h_park }}" rx="6" fill="#0070f4"/>
+              <text id="kv-txt-park" x="91" y="{{ 172 - h_park }}" text-anchor="middle" fill="#15171a" font-size="11" font-weight="600">{{ "{:,}".format(stats.period_parking_revenue).replace(",", ".") }} ₫</text>
+              <text x="91" y="202" text-anchor="middle" fill="#7b8594" font-size="11">Vé lượt</text>
+
+              <rect id="kv-bar-month" x="184" y="{{ 180 - h_month }}" width="52" height="{{ h_month }}" rx="6" fill="#1ca7ec"/>
+              <text id="kv-txt-month" x="210" y="{{ 172 - h_month }}" text-anchor="middle" fill="#15171a" font-size="11" font-weight="600">{{ "{:,}".format(stats.period_month_revenue).replace(",", ".") }} ₫</text>
+              <text x="210" y="202" text-anchor="middle" fill="#7b8594" font-size="11">Vé tháng</text>
+
+              <rect id="kv-bar-total" x="303" y="{{ 180 - h_tot }}" width="52" height="{{ h_tot }}" rx="6" fill="#2cad78"/>
+              <text id="kv-txt-total" x="329" y="{{ 172 - h_tot }}" text-anchor="middle" fill="#15171a" font-size="11" font-weight="600">{{ "{:,}".format(stats.period_revenue).replace(",", ".") }} ₫</text>
+              <text x="329" y="202" text-anchor="middle" fill="#7b8594" font-size="11">Tổng kỳ</text>
+            </svg>
+          </div>
+        </section>
+
+        <section class="kv-card">
+          <div class="kv-card-head">
+            <div>
+              <h2>Lưu lượng xe vào / ra</h2>
+              <p>Biểu đồ xu hướng theo kỳ (<span data-dash="range_label">{{ range_label }}</span>)</p>
+            </div>
+            <div class="kv-chart-legend">
+              <span><i style="background:#0070f4;"></i>Vào</span>
+              <span><i style="background:#1ca7ec;"></i>Ra</span>
+            </div>
+          </div>
+          <div class="kv-card-metric">
+            <strong><span data-dash="period_records">{{ stats.period_records }}</span> lượt xe</strong>
+            <span>(<span data-dash="period_entries">{{ stats.period_entries }}</span> vào · <span data-dash="period_exits">{{ stats.period_exits }}</span> ra)</span>
+          </div>
+          <div class="kv-hourly-chart-wrap" id="kv-hourly-chart-wrap">
+            <div class="kv-hourly-tooltip" id="kv-hourly-tooltip" hidden></div>
+            <svg id="kv-hourly-svg" viewBox="0 0 600 220" style="width:100%;height:100%;overflow:visible;" role="img" aria-label="Biểu đồ lưu lượng xe vào ra theo 24 giờ"></svg>
+          </div>
+        </section>
+      </div>
+
+      <!-- Hàng 3: Tình trạng khu vực & Cơ cấu công suất -->
+      <div class="kv-dash-two-col">
+        <section class="kv-card">
+          <div class="kv-card-head">
+            <div>
+              <h2>Tình trạng phân khu</h2>
+              <p>Công suất theo từng khu vực đỗ xe</p>
+            </div>
+            <a href="{{ url_for('parking') }}" class="btn btn-outline btn-sm">Sơ đồ bãi xe</a>
+          </div>
+          <div class="area-list" id="kv-dash-area-list">
+            {% if area_stats %}
+              {% for area_name, area in area_stats.items() %}
+                {% set pct = (area.percent|round|int) if area.percent is defined else 0 %}
+                <div class="area-row">
+                  <span class="area-icon area-{{ loop.index0 % 3 }}">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8"/><path d="M7 14h.01"/><path d="M17 14h.01"/><rect width="18" height="8" x="3" y="10" rx="2"/><path d="M5 18v2"/><path d="M19 18v2"/></svg>
+                  </span>
+                  <div>
+                    <div>
+                      <b>Khu {{ area_name }}</b>
+                      <span><strong>{{ area.occupied }}</strong> / {{ area.total }} chỗ</span>
+                    </div>
+                    <div class="progress-track">
+                      <div style="width: {{ pct }}%; background: {{ '#e89d29' if pct > 80 else '#0070f4' }};"></div>
+                    </div>
+                    <small>{{ area.available }} chỗ trống{% if area.maintenance %} · {{ area.maintenance }} bảo trì{% endif %}</small>
+                  </div>
+                  <b>{{ pct }}%</b>
+                </div>
+              {% endfor %}
+            {% else %}
+              <div class="empty-inline">Chưa có khu vực đỗ xe nào được cấu hình.</div>
+            {% endif %}
+          </div>
+        </section>
+
+        <section class="kv-card">
+          <div class="kv-card-head">
+            <div>
+              <h2>Cơ cấu công suất bãi xe</h2>
+              <p>Tỷ lệ lấp đầy vị trí đỗ hiện tại</p>
+            </div>
+          </div>
+          {% set total_slots = counts.total if counts.total > 0 else 1 %}
+          {% set p_occ = ((counts.occupied * 100 / total_slots)|round|int) %}
+          {% set p_avail = ((counts.available * 100 / total_slots)|round|int) %}
+          {% set p_maint = (100 - p_occ - p_avail) if (counts.maintenance > 0) else 0 %}
+          <div class="donut-wrap">
+            <div class="donut-chart" style="display:flex;align-items:center;justify-content:center;">
+              <svg viewBox="0 0 200 200" width="180" height="180">
+                <circle cx="100" cy="100" r="68" fill="none" stroke="#edf2f9" stroke-width="20"/>
+                <circle id="kv-donut-avail" cx="100" cy="100" r="68" fill="none" stroke="#2cad78" stroke-width="20"
+                        stroke-dasharray="{{ (p_avail * 4.27)|round(1) }} 427.2"
+                        stroke-dashoffset="0"
+                        transform="rotate(-90 100 100)"/>
+                <circle id="kv-donut-occ" cx="100" cy="100" r="68" fill="none" stroke="#0070f4" stroke-width="20"
+                        stroke-dasharray="{{ (p_occ * 4.27)|round(1) }} 427.2"
+                        stroke-dashoffset="-{{ (p_avail * 4.27)|round(1) }}"
+                        transform="rotate(-90 100 100)"/>
+                <circle id="kv-donut-maint" cx="100" cy="100" r="68" fill="none" stroke="#e89d29" stroke-width="20"
+                        stroke-dasharray="{{ (p_maint * 4.27)|round(1) }} 427.2"
+                        stroke-dashoffset="-{{ ((p_avail + p_occ) * 4.27)|round(1) }}"
+                        transform="rotate(-90 100 100)"
+                        {% if counts.maintenance == 0 %}hidden{% endif %}/>
+              </svg>
+              <div class="donut-center">
+                <strong data-dash="counts_total">{{ counts.total }}</strong>
+                <span>Tổng chỗ</span>
+              </div>
+            </div>
+            <div class="donut-legend">
+              <div>
+                <span><i style="background: #0070f4;"></i>Đang có xe (<span data-dash="counts_occupied">{{ counts.occupied }}</span>)</span>
+                <b><span data-dash="p_occ">{{ p_occ }}</span>%</b>
+              </div>
+              <div>
+                <span><i style="background: #2cad78;"></i>Chỗ còn trống (<span data-dash="counts_available">{{ counts.available }}</span>)</span>
+                <b><span data-dash="p_avail">{{ p_avail }}</span>%</b>
+              </div>
+              <div>
+                <span><i style="background: #e89d29;"></i>Đang bảo trì (<span data-dash="counts_maintenance">{{ counts.maintenance }}</span>)</span>
+                <b><span data-dash="p_maint">{{ p_maint }}</span>%</b>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+
+    <!-- SIDEBAR PHẢI: HOẠT ĐỘNG GẦN ĐÂY -->
+    <aside class="kv-dash-aside" aria-label="Hoạt động gần đây">
+      <section class="kv-feed-card">
+        <div class="kv-feed-head">
+          <h2>Hoạt động gần đây</h2>
+          <a href="{{ url_for('history') }}">Xem tất cả →</a>
+        </div>
+        <div class="kv-feed-list" id="kv-dash-feed-list">
+          {% if recent_records %}
+            {% for r in recent_records %}
+            {% set is_out = (r.status == 'OUT') %}
+            <div class="kv-feed-item">
+              <span class="kv-feed-dot {{ 'is-out' if is_out else 'is-in' }}">
+                {% if is_out %}
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10"/><path d="M17 7v10H7"/></svg>
+                {% else %}
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+                {% endif %}
+              </span>
+              <div class="kv-feed-body">
+                <div>
+                  Xe <strong>{{ r.plate_number }}</strong>
+                  {% if is_out %}
+                    đã ra bãi · <strong>{{ "{:,}".format(r.fee or 0).replace(",", ".") }} ₫</strong>
+                  {% else %}
+                    vào ô <strong>{{ r.slot_name or '—' }}</strong>
+                  {% endif %}
+                </div>
+                <div class="kv-feed-meta">
+                  <span>{{ (r.exit_gate if is_out else r.entry_gate) or 'Trung tâm' }}</span>
+                  <span>·</span>
+                  <span>{{ (r.exit_time if is_out else r.entry_time) or '—' }}</span>
+                </div>
+              </div>
+            </div>
+            {% endfor %}
+          {% else %}
+            <div class="empty-inline">Chưa có hoạt động nào.</div>
+          {% endif %}
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var wrap = document.getElementById('kv-dash-gate-filter');
+  var control = document.getElementById('kv-dash-gate-control');
+  var input = document.getElementById('kv-dash-gate-input');
+  var toggleBtn = document.getElementById('kv-dash-gate-toggle');
+  var menu = document.getElementById('kv-dash-gate-menu');
+  var resetBtn = document.getElementById('kv-dash-gate-reset');
+  var emptyHint = document.getElementById('kv-dash-gate-empty');
+  var hiddenInput = document.getElementById('kv-dash-gates-hidden');
+  var feedList = document.getElementById('kv-dash-feed-list');
+  if (!wrap || !input || !menu) return;
+
+  var options = Array.prototype.slice.call(menu.querySelectorAll('[data-gate-option]'));
+  var allNames = options.map(function (el) { return el.dataset.gateOption; });
+  var selected = options.filter(function (el) { return el.classList.contains('is-selected'); })
+                        .map(function (el) { return el.dataset.gateOption; });
+  var isOpen = false;
+  var currentRange = {{ range_key|tojson }};
+  var currentFrom = {{ date_from|tojson }};
+  var currentTo = {{ date_to|tojson }};
+
+  function getSelectionLabel() {
+    if (selected.length === allNames.length) return 'Tất cả các cổng';
+    if (selected.length === 0) return 'Chưa chọn cổng';
+    if (selected.length === 1) return selected[0];
+    return selected.length + ' cổng đã chọn';
+  }
+
+  function syncOptionUI() {
+    options.forEach(function (opt) {
+      var on = selected.indexOf(opt.dataset.gateOption) !== -1;
+      opt.classList.toggle('is-selected', on);
+      opt.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (hiddenInput) {
+      hiddenInput.value = selected.length === allNames.length ? 'all' : (selected.length ? selected.join(',') : 'none');
+    }
+    document.querySelectorAll('#kv-dash-range-tabs a[data-range]').forEach(function (a) {
+      var u = new URL(a.href, window.location.origin);
+      u.searchParams.set('gates', hiddenInput ? hiddenInput.value : 'all');
+      a.href = u.pathname + u.search;
+    });
+  }
+
+  function filterList(query) {
+    var q = (query || '').trim().toLowerCase();
+    var visible = 0;
+    options.forEach(function (opt) {
+      var match = !q || opt.dataset.gateOption.toLowerCase().indexOf(q) !== -1;
+      opt.hidden = !match;
+      if (match) visible += 1;
+    });
+    if (emptyHint) emptyHint.hidden = visible > 0;
+  }
+
+  function openMenu() {
+    isOpen = true;
+    menu.hidden = false;
+    wrap.classList.add('is-open');
+    input.setAttribute('aria-expanded', 'true');
+    filterList('');
+    input.select();
+  }
+
+  function closeMenu() {
+    if (!isOpen) return;
+    isOpen = false;
+    menu.hidden = true;
+    wrap.classList.remove('is-open');
+    input.setAttribute('aria-expanded', 'false');
+    input.value = getSelectionLabel();
+    filterList('');
+  }
+
+  function fmtMoney(n) {
+    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' ₫';
+  }
+
+  function escHtml(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function fmtNumber(n) {
+    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  }
+
+  function renderHourlyChart(hourly) {
+    var svg = document.getElementById('kv-hourly-svg');
+    var tooltip = document.getElementById('kv-hourly-tooltip');
+    if (!svg) return;
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+
+    var ns = 'http://www.w3.org/2000/svg';
+    function svgEl(tag, attrs, text) {
+      var node = document.createElementNS(ns, tag);
+      if (attrs) {
+        Object.keys(attrs).forEach(function (k) { node.setAttribute(k, String(attrs[k])); });
+      }
+      if (text !== undefined) node.textContent = String(text);
+      return node;
+    }
+
+    var list = Array.isArray(hourly) && hourly.length === 24 ? hourly : [];
+    if (!list.length) {
+      for (var h = 0; h < 24; h++) {
+        list.push({ hour: h, label: (h < 10 ? '0' : '') + h + ':00', time_range: (h < 10 ? '0' : '') + h + ':00 - ' + (h < 10 ? '0' : '') + h + ':59', entries: 0, exits: 0, total: 0 });
+      }
+    }
+
+    var maxVal = 4;
+    list.forEach(function (item) {
+      maxVal = Math.max(maxVal, Number(item.entries) || 0, Number(item.exits) || 0);
+    });
+    // Round up maxVal to a clean multiple of 4
+    var yMax = Math.ceil(maxVal / 4) * 4;
+
+    var left = 38, right = 586, top = 26, bottom = 180;
+    var plotW = right - left;
+    var plotH = bottom - top;
+
+    // Grid & Y labels
+    [0, 0.25, 0.5, 0.75, 1].forEach(function (ratio) {
+      var y = Math.round(bottom - ratio * plotH);
+      svg.appendChild(svgEl('line', {
+        x1: left, y1: y, x2: right, y2: y,
+        stroke: '#edf2f9',
+        'stroke-dasharray': ratio === 0 ? '' : '3 3'
+      }));
+      svg.appendChild(svgEl('text', {
+        x: left - 8, y: y + 4, 'text-anchor': 'end', fill: '#90a2ba', 'font-size': 10.5
+      }, fmtNumber(Math.round(yMax * ratio))));
+    });
+
+    var slotW = plotW / 24;
+    var barW = Math.max(4, Math.min(8, Math.floor((slotW - 6) / 2)));
+
+    list.forEach(function (item, idx) {
+      var cx = left + idx * slotW + slotW / 2;
+      var inVal = Number(item.entries) || 0;
+      var outVal = Number(item.exits) || 0;
+      var inH = inVal > 0 ? Math.max(3, Math.round((inVal / yMax) * plotH)) : 0;
+      var outH = outVal > 0 ? Math.max(3, Math.round((outVal / yMax) * plotH)) : 0;
+
+      if (inH > 0) {
+        svg.appendChild(svgEl('rect', {
+          x: (cx - barW - 1).toFixed(1),
+          y: bottom - inH,
+          width: barW,
+          height: inH,
+          rx: 2,
+          fill: '#0070f4'
+        }));
+      }
+      if (outH > 0) {
+        svg.appendChild(svgEl('rect', {
+          x: (cx + 1).toFixed(1),
+          y: bottom - outH,
+          width: barW,
+          height: outH,
+          rx: 2,
+          fill: '#1ca7ec'
+        }));
+      }
+
+      if (idx % 4 === 0 || idx === 23) {
+        svg.appendChild(svgEl('text', {
+          x: cx.toFixed(1), y: bottom + 18, 'text-anchor': 'middle', fill: '#90a2ba', 'font-size': 10.5
+        }, item.label || ((idx < 10 ? '0' : '') + idx + ':00')));
+      }
+
+      var hit = svgEl('rect', {
+        x: (left + idx * slotW).toFixed(1),
+        y: top,
+        width: slotW.toFixed(1),
+        height: plotH,
+        class: 'kv-hourly-bar-hit'
+      });
+      hit.addEventListener('mouseenter', function () {
+        if (!tooltip) return;
+        var rangeTxt = item.time_range || ((idx < 10 ? '0' : '') + idx + ':00 - ' + (idx < 10 ? '0' : '') + idx + ':59');
+        tooltip.textContent = rangeTxt + ': ' + fmtNumber(inVal) + ' vào · ' + fmtNumber(outVal) + ' ra';
+        tooltip.hidden = false;
+      });
+      hit.addEventListener('mouseleave', function () {
+        if (tooltip) tooltip.hidden = true;
+      });
+      svg.appendChild(hit);
+    });
+  }
+
+  renderHourlyChart({{ hourly_traffic|tojson }});
+
+  function updateBar(rectId, txtId, val, maxVal) {
+    var rect = document.getElementById(rectId);
+    var txt = document.getElementById(txtId);
+    if (!rect || !txt) return;
+    var h = val > 0 ? Math.max(8, Math.round((val * 130) / maxVal)) : 8;
+    rect.setAttribute('y', String(180 - h));
+    rect.setAttribute('height', String(h));
+    txt.setAttribute('y', String(172 - h));
+    txt.textContent = fmtMoney(val);
+  }
+
+  function refreshDashboard() {
+    var gatesParam = selected.length === allNames.length ? 'all' : (selected.length ? selected.join(',') : 'none');
+    var url = new URL('/api/dashboard', window.location.origin);
+    url.searchParams.set('range', currentRange);
+    if (currentRange === 'custom') {
+      url.searchParams.set('from', currentFrom);
+      url.searchParams.set('to', currentTo);
+    }
+    url.searchParams.set('gates', gatesParam);
+
+    var pageUrl = new URL(window.location.href);
+    pageUrl.searchParams.set('gates', gatesParam);
+    try { window.history.replaceState(null, '', pageUrl.pathname + pageUrl.search); } catch (e) {}
+
+    fetch(url.toString(), { headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        if (!data || !data.stats) return;
+        var st = data.stats;
+        document.querySelectorAll('[data-dash="period_revenue"]').forEach(function (el) { el.textContent = fmtMoney(st.period_revenue); });
+        document.querySelectorAll('[data-dash="period_parking_revenue"]').forEach(function (el) { el.textContent = fmtMoney(st.period_parking_revenue); });
+        document.querySelectorAll('[data-dash="period_month_revenue"]').forEach(function (el) { el.textContent = fmtMoney(st.period_month_revenue); });
+        document.querySelectorAll('[data-dash="period_records"]').forEach(function (el) { el.textContent = st.period_records; });
+        document.querySelectorAll('[data-dash="period_entries"]').forEach(function (el) { el.textContent = st.period_entries; });
+        document.querySelectorAll('[data-dash="period_exits"]').forEach(function (el) { el.textContent = st.period_exits; });
+
+        var maxRev = Math.max(st.period_parking_revenue || 0, st.period_month_revenue || 0, st.period_revenue || 0, 10000);
+        updateBar('kv-bar-park', 'kv-txt-park', st.period_parking_revenue || 0, maxRev);
+        updateBar('kv-bar-month', 'kv-txt-month', st.period_month_revenue || 0, maxRev);
+        updateBar('kv-bar-total', 'kv-txt-total', st.period_revenue || 0, maxRev);
+
+        var cnt = data.counts || { total: 0, available: 0, occupied: 0, maintenance: 0 };
+        renderHourlyChart(data.hourly_traffic || []);
+        var occRate = cnt.total ? Math.round((cnt.occupied * 100) / cnt.total) : 0;
+        var pOcc = cnt.total ? Math.round((cnt.occupied * 100) / cnt.total) : 0;
+        var pAvail = cnt.total ? Math.round((cnt.available * 100) / cnt.total) : 0;
+        var pMaint = cnt.maintenance > 0 ? Math.max(0, 100 - pOcc - pAvail) : 0;
+        document.querySelectorAll('[data-dash="occ_rate"]').forEach(function (el) { el.textContent = occRate; });
+        document.querySelectorAll('[data-dash="counts_total"]').forEach(function (el) { el.textContent = cnt.total; });
+        document.querySelectorAll('[data-dash="counts_occupied"]').forEach(function (el) { el.textContent = cnt.occupied; });
+        document.querySelectorAll('[data-dash="counts_available"]').forEach(function (el) { el.textContent = cnt.available; });
+        document.querySelectorAll('[data-dash="counts_maintenance"]').forEach(function (el) { el.textContent = cnt.maintenance; });
+        document.querySelectorAll('[data-dash="p_occ"]').forEach(function (el) { el.textContent = pOcc; });
+        document.querySelectorAll('[data-dash="p_avail"]').forEach(function (el) { el.textContent = pAvail; });
+        document.querySelectorAll('[data-dash="p_maint"]').forEach(function (el) { el.textContent = pMaint; });
+
+        var dAvail = document.getElementById('kv-donut-avail');
+        var dOcc = document.getElementById('kv-donut-occ');
+        var dMaint = document.getElementById('kv-donut-maint');
+        if (dAvail) dAvail.setAttribute('stroke-dasharray', (pAvail * 4.27).toFixed(1) + ' 427.2');
+        if (dOcc) {
+          dOcc.setAttribute('stroke-dasharray', (pOcc * 4.27).toFixed(1) + ' 427.2');
+          dOcc.setAttribute('stroke-dashoffset', '-' + (pAvail * 4.27).toFixed(1));
+        }
+        if (dMaint) {
+          dMaint.hidden = cnt.maintenance <= 0;
+          dMaint.setAttribute('stroke-dasharray', (pMaint * 4.27).toFixed(1) + ' 427.2');
+          dMaint.setAttribute('stroke-dashoffset', '-' + ((pAvail + pOcc) * 4.27).toFixed(1));
+        }
+
+        var areaListEl = document.getElementById('kv-dash-area-list');
+        if (areaListEl) {
+          var aMap = data.area_stats || {};
+          var aKeys = Object.keys(aMap);
+          if (!aKeys.length) {
+            areaListEl.innerHTML = '<div class="empty-inline">Không có khu vực nào thuộc cổng đang chọn.</div>';
+          } else {
+            areaListEl.innerHTML = aKeys.map(function (aName, idx) {
+              var a = aMap[aName];
+              var pct = Math.round(a.percent || 0);
+              var barColor = pct > 80 ? '#e89d29' : '#0070f4';
+              var maintTxt = a.maintenance ? ' · ' + a.maintenance + ' bảo trì' : '';
+              return '<div class="area-row">' +
+                '<span class="area-icon area-' + (idx % 3) + '"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8"/><path d="M7 14h.01"/><path d="M17 14h.01"/><rect width="18" height="8" x="3" y="10" rx="2"/><path d="M5 18v2"/><path d="M19 18v2"/></svg></span>' +
+                '<div><div><b>Khu ' + escHtml(aName) + '</b><span><strong>' + a.occupied + '</strong> / ' + a.total + ' chỗ</span></div>' +
+                '<div class="progress-track"><div style="width: ' + pct + '%; background: ' + barColor + ';"></div></div>' +
+                '<small>' + a.available + ' chỗ trống' + maintTxt + '</small></div><b>' + pct + '%</b></div>';
+            }).join('');
+          }
+        }
+
+        if (feedList) {
+          var recs = data.recent_records || [];
+          if (!recs.length) {
+            feedList.innerHTML = '<div class="empty-inline">Chưa có hoạt động nào.</div>';
+          } else {
+            feedList.innerHTML = recs.map(function (r) {
+              var isOut = r.status === 'OUT';
+              var dotCls = isOut ? 'is-out' : 'is-in';
+              var icon = isOut
+                ? '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10"/><path d="M17 7v10H7"/></svg>'
+                : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>';
+              var desc = isOut
+                ? 'đã ra bãi · <strong>' + escHtml(fmtMoney(r.fee || 0)) + '</strong>'
+                : 'vào ô <strong>' + escHtml(r.slot_name || '—') + '</strong>';
+              var gateTxt = escHtml((isOut ? r.exit_gate : r.entry_gate) || 'Trung tâm');
+              var timeTxt = escHtml((isOut ? r.exit_time : r.entry_time) || '—');
+              return '<div class="kv-feed-item">' +
+                '<span class="kv-feed-dot ' + dotCls + '">' + icon + '</span>' +
+                '<div class="kv-feed-body">' +
+                  '<div>Xe <strong>' + escHtml(r.plate_number) + '</strong> ' + desc + '</div>' +
+                  '<div class="kv-feed-meta"><span>' + gateTxt + '</span><span>·</span><span>' + timeTxt + '</span></div>' +
+                '</div></div>';
+            }).join('');
+          }
+        }
+      })
+      .catch(function () {});
+  }
+
+  control.addEventListener('click', function () {
+    if (!isOpen) openMenu();
+  });
+  if (toggleBtn) {
+    toggleBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      if (isOpen) closeMenu();
+      else { openMenu(); input.focus(); }
+    });
+  }
+  input.addEventListener('input', function () {
+    if (!isOpen) openMenu();
+    filterList(input.value);
+  });
+
+  options.forEach(function (opt) {
+    opt.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var name = opt.dataset.gateOption;
+      var idx = selected.indexOf(name);
+      if (idx === -1) selected.push(name);
+      else selected.splice(idx, 1);
+      syncOptionUI();
+      input.value = getSelectionLabel();
+      refreshDashboard();
+    });
+  });
+
+  if (resetBtn) {
+    resetBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      selected = allNames.slice();
+      syncOptionUI();
+      input.value = getSelectionLabel();
+      filterList('');
+      refreshDashboard();
+    });
+  }
+
+  document.addEventListener('click', function (e) {
+    if (isOpen && !wrap.contains(e.target)) closeMenu();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && isOpen) closeMenu();
+  });
+})();
+</script>
+{% endblock %}

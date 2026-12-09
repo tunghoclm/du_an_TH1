@@ -1,0 +1,194 @@
+{
+  "name": "support_intents_followup",
+  "purpose": "Bộ kiểm thử độc lập #1: đánh giá khả năng hiểu cách diễn đạt tiếng Việt tự nhiên (có/không dấu), nối ngữ cảnh nhiều lượt (phí, chỗ trống, hỏi lặp lại, chuyển chủ đề 'còn ... thì sao') và từ chối câu hỏi ngoài phạm vi.",
+  "policy": "TUYỆT ĐỐI KHÔNG đưa các câu hỏi trong tệp này vào assets/support_knowledge.json hoặc bảng support_ai_knowledge.",
+  "cases": [
+    {
+      "id": "intent_entry_natural",
+      "turns": [{"user": "Muốn cho xe vào bãi thì bấm mục nào?"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Ghi nhận xe vào",
+      "must_contain": ["/entry"]
+    },
+    {
+      "id": "intent_exit_no_accent",
+      "turns": [{"user": "thanh toan luc lay xe ra bai"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Ghi nhận xe ra",
+      "must_contain": ["/exit"]
+    },
+    {
+      "id": "intent_monthly_renew",
+      "turns": [{"user": "Gia hạn vé tháng cho khách làm ở đâu?"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Đăng ký và gia hạn vé tháng",
+      "must_contain": ["/customers"]
+    },
+    {
+      "id": "intent_invoice_print",
+      "turns": [{"user": "Muốn in phiếu thu tiền gửi xe và tải file CSV hóa đơn"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Tra cứu hóa đơn",
+      "must_contain": ["/invoices"]
+    },
+    {
+      "id": "intent_move_slot",
+      "turns": [{"user": "Chuyển xe đang đỗ sang vị trí khác trên sơ đồ"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Sơ đồ ô đỗ và chuyển xe",
+      "must_contain": ["/parking"]
+    },
+    {
+      "id": "intent_maintenance_slot",
+      "turns": [{"user": "Muốn khóa ô đỗ đang sửa chữa để bảo trì"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Bảo trì ô đỗ"
+    },
+    {
+      "id": "intent_history_lookup",
+      "turns": [{"user": "Lọc lịch sử lượt xe vào ra theo biển số ở trang nào?"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Lịch sử gửi xe",
+      "must_contain": ["/history"]
+    },
+    {
+      "id": "intent_ocr_wrong_plate",
+      "turns": [{"user": "Ảnh chụp mờ làm OCR đọc sai biển số thì sửa thế nào?"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Nhận diện ảnh sai biển số",
+      "must_contain": ["Cập nhật biển số"]
+    },
+    {
+      "id": "intent_camera_blocked",
+      "turns": [{"user": "Trình duyệt chặn không bật được camera nhận diện xe"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Sử dụng camera",
+      "must_contain": ["HTTPS"]
+    },
+    {
+      "id": "intent_stats_export",
+      "turns": [{"user": "Tải báo cáo doanh thu ra Excel hoặc PDF ở đâu?"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Báo cáo thống kê",
+      "must_contain": ["/statistics"]
+    },
+    {
+      "id": "intent_human_support",
+      "turns": [{"user": "Cho mình chat trực tiếp với nhân viên trực bãi"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Liên hệ người hỗ trợ",
+      "must_contain": ["Chat với đội ngũ"]
+    },
+    {
+      "id": "intent_ai_privacy",
+      "turns": [{"user": "Chatbot này có gửi tin nhắn ra API bên ngoài không?"}],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Bảo mật và AI nội bộ",
+      "must_contain": ["không gọi API AI bên ngoài"]
+    },
+    {
+      "id": "followup_repeat_elaboration",
+      "turns": [
+        {"user": "Muốn cho xe vào bãi thì bấm mục nào?"},
+        {"user": "Giải thích rõ hơn"}
+      ],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Ghi nhận xe vào",
+      "must_contain": ["/entry"]
+    },
+    {
+      "id": "followup_contrastive_switch_entry",
+      "turns": [
+        {"user": "thanh toan luc lay xe ra bai"},
+        {"user": "Còn xe vào thì sao?"}
+      ],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Ghi nhận xe vào",
+      "must_contain": ["/entry"]
+    },
+    {
+      "id": "followup_contrastive_switch_invoice",
+      "turns": [
+        {"user": "Muốn cho xe vào bãi thì bấm mục nào?"},
+        {"user": "Thế còn xuất hóa đơn CSV thì sao?"}
+      ],
+      "expect_source": "knowledge",
+      "expect_matched": true,
+      "expect_title": "Tra cứu hóa đơn",
+      "must_contain": ["/invoices"]
+    },
+    {
+      "id": "followup_fee_slot_filling_and_switch",
+      "turns": [
+        {"user": "Gửi xe từ 8h sáng đến 5h chiều tốn bao nhiêu?"},
+        {"user": "Xe máy"},
+        {"user": "Thế còn ô tô?"}
+      ],
+      "expect_source": "parking_data",
+      "expect_matched": true,
+      "expect_intent": "parking_fee",
+      "must_contain": ["Ô tô", "08:00–17:00"]
+    },
+    {
+      "id": "followup_availability_area_refinement",
+      "turns": [
+        {"user": "Hiện bãi còn mấy chỗ đỗ?"},
+        {"user": "Còn khu A thì sao?"}
+      ],
+      "expect_source": "parking_data",
+      "expect_matched": true,
+      "expect_intent": "parking_availability",
+      "must_contain": ["khu A", "UTC+7"]
+    },
+    {
+      "id": "followup_availability_clarify_area",
+      "turns": [
+        {"user": "Khu A và khu B còn mấy ô trống?"},
+        {"user": "Khu B"}
+      ],
+      "expect_source": "parking_data",
+      "expect_matched": true,
+      "expect_intent": "parking_availability",
+      "must_contain": ["khu B", "UTC+7"]
+    },
+    {
+      "id": "followup_availability_confirm_now",
+      "turns": [
+        {"user": "Sáng mai bãi xe còn trống mấy chỗ?"},
+        {"user": "Kiểm tra bây giờ"}
+      ],
+      "expect_source": "parking_data",
+      "expect_matched": true,
+      "expect_intent": "parking_availability",
+      "must_contain": ["ô đỗ trống", "UTC+7"]
+    },
+    {
+      "id": "out_of_scope_weather",
+      "turns": [{"user": "Dự báo thời tiết Hà Nội chiều nay có mưa to không?"}],
+      "expect_source": "knowledge",
+      "expect_matched": false,
+      "forbid_data": true
+    },
+    {
+      "id": "out_of_scope_coding",
+      "turns": [{"user": "Viết giúp hàm sắp xếp nhanh bằng C++"}],
+      "expect_source": "knowledge",
+      "expect_matched": false,
+      "forbid_data": true
+    }
+  ]
+}
