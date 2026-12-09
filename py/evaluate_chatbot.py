@@ -68,10 +68,14 @@ def check_leakage(documents, suites):
 def evaluate_loo(documents, threshold):
     full_model = support_model.train(documents)
     samples = full_model['samples']
-    titles = {doc['id']: doc['title'] for doc in documents}
     counts = Counter()
+    tp_by_title = Counter()
+    fp_by_title = Counter()
+    total_by_title = Counter()
     confusions = []
     for doc in documents:
+        title = doc['title']
+        total_by_title[title] += len(doc['questions'])
         if len(doc['questions']) <= 1:
             counts['unmatched'] += len(doc['questions'])
             continue
@@ -87,17 +91,38 @@ def evaluate_loo(documents, threshold):
             pred = support_model.predict(loo_model, held_q, threshold)
             if not pred['matched']:
                 counts['unmatched'] += 1
-            elif pred['title'] == doc['title']:
+            elif pred['title'] == title:
                 counts['correct'] += 1
+                tp_by_title[title] += 1
             else:
                 counts['wrong'] += 1
+                fp_by_title[pred['title']] += 1
                 confusions.append(dict(
                     question=held_q,
-                    expected=doc['title'],
+                    expected=title,
                     got=pred['title'],
                 ))
+    per_topic = []
+    for doc in documents:
+        title = doc['title']
+        tp = tp_by_title[title]
+        fp = fp_by_title[title]
+        tot = total_by_title[title] or 1
+        prec = tp / (tp + fp) if (tp + fp) else 0.0
+        rec = tp / tot
+        f1 = (2 * prec * rec / (prec + rec)) if (prec + rec) else 0.0
+        per_topic.append(dict(
+            title=title,
+            samples=total_by_title[title],
+            tp=tp,
+            fp=fp,
+            precision=round(prec, 4),
+            recall=round(rec, 4),
+            f1=round(f1, 4),
+        ))
     total = sum(counts.values()) or 1
     answered = counts['correct'] + counts['wrong']
+    macro_f1 = round(sum(item['f1'] for item in per_topic) / (len(per_topic) or 1), 4)
     return dict(
         sample_count=len(samples),
         correct=counts['correct'],
@@ -105,6 +130,8 @@ def evaluate_loo(documents, threshold):
         unmatched=counts['unmatched'],
         accuracy=round(counts['correct'] / total, 4),
         precision=round(counts['correct'] / (answered or 1), 4),
+        macro_f1=macro_f1,
+        per_topic=per_topic,
         confusions=confusions[:10],
     )
 
@@ -191,12 +218,22 @@ def evaluate_suite(model_dict, threshold, fallback, suite):
     results = [results_by_id[case['id']] for case in cases]
     passed = sum(1 for item in results if item['passed'])
     total = len(results) or 1
+    pos_cases = [c for c in cases if c.get('expect_matched', True)]
+    neg_cases = [c for c in cases if not c.get('expect_matched', True)]
+    tp = sum(1 for c in pos_cases if results_by_id[c['id']]['passed'])
+    fn = len(pos_cases) - tp
+    tn = sum(1 for c in neg_cases if results_by_id[c['id']]['passed'])
+    fp = len(neg_cases) - tn
+    pos_f1 = (2 * tp / (2 * tp + fp + fn)) if (2 * tp + fp + fn) else 1.0
+    neg_f1 = (2 * tn / (2 * tn + fn + fp)) if (2 * tn + fn + fp) else 1.0
+    suite_macro_f1 = round((pos_f1 + neg_f1) / 2, 4) if (pos_cases and neg_cases) else round(pos_f1, 4)
     return dict(
         name=suite.get('name', 'suite'),
         total=len(results),
         passed=passed,
         failed=len(results) - passed,
         pass_rate=round(passed / total, 4),
+        macro_f1=suite_macro_f1,
         failures=[item for item in results if not item['passed']],
         cases={item['id']: item['passed'] for item in results},
     )
@@ -298,11 +335,12 @@ def main():
         cmp_info = report['comparison']
         print(f'=== ĐÁNH GIÁ ĐỘC LẬP CHATBOT SMART PARKING (ngưỡng {threshold}) ===')
         print(f'- Rò rỉ dữ liệu kiểm thử : {report["leakage_count"]} câu')
-        print(f'- Leave-One-Out (mẫu train): {loo["correct"]}/{loo["sample_count"]} ({loo["accuracy"]:.1%}) | Độ chuẩn: {loo["precision"]:.1%}')
-        print(f'- Tập độc lập #1 (hội thoại): {hi["passed"]}/{hi["total"]} ({hi["pass_rate"]:.1%})')
+        print(f'- Leave-One-Out (mẫu train): {loo["correct"]}/{loo["sample_count"]} ({loo["accuracy"]:.1%}) '
+              f'| Độ chuẩn: {loo["precision"]:.1%} | Macro-F1: {loo["macro_f1"]:.1%}')
+        print(f'- Tập độc lập #1 (hội thoại): {hi["passed"]}/{hi["total"]} ({hi["pass_rate"]:.1%}) | Macro-F1: {hi["macro_f1"]:.1%}')
         for fail in hi['failures']:
             print(f'    ! [{fail["id"]}] {", ".join(fail["failures"])}')
-        print(f'- Tập độc lập #2 (nghiệp vụ/riêng tư): {hf["passed"]}/{hf["total"]} ({hf["pass_rate"]:.1%})')
+        print(f'- Tập độc lập #2 (nghiệp vụ/riêng tư): {hf["passed"]}/{hf["total"]} ({hf["pass_rate"]:.1%}) | Macro-F1: {hf["macro_f1"]:.1%}')
         for fail in hf['failures']:
             print(f'    ! [{fail["id"]}] {", ".join(fail["failures"])}')
         if cmp_info['compared_with_active']:

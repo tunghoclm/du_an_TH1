@@ -17,6 +17,7 @@
   </div>
   <div class="heading-actions">
     <a href="{{ url_for('parking') }}" class="btn btn-outline">Xem sơ đồ bãi xe</a>
+    <a href="{{ url_for('invoices') }}" class="btn btn-outline">Hóa đơn của tôi</a>
     <a href="{{ url_for('history') }}" class="btn btn-primary">Tra cứu lịch sử gửi xe</a>
   </div>
 </div>
@@ -111,6 +112,45 @@
     </div>
   </div>
 </div>
+
+{% if area_stats %}
+<section class="panel data-panel">
+  <div class="panel-heading">
+    <h2>Tình trạng chỗ trống theo khu đỗ <span class="count-pill">{{ area_stats|length }} khu</span></h2>
+    <a href="{{ url_for('parking') }}" class="btn btn-outline">Mở sơ đồ trực quan</a>
+  </div>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th>Khu vực</th>
+          <th>Ô còn trống</th>
+          <th>Đang đỗ</th>
+          <th>Bảo trì</th>
+          <th>Trạng thái</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for area_name, info in area_stats|dictsort %}
+        <tr>
+          <td><b>Khu {{ area_name }}</b></td>
+          <td>{{ info.available }} / {{ info.total }}</td>
+          <td>{{ info.occupied }}</td>
+          <td>{{ info.maintenance }}</td>
+          <td>
+            {% if info.available > 0 %}
+              <span class="badge badge-green"><span></span>Còn chỗ</span>
+            {% else %}
+              <span class="badge badge-red"><span></span>Đã đầy</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
 
 <section class="panel data-panel">
   <div class="panel-heading">
