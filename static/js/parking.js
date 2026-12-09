@@ -32,7 +32,7 @@
         const wgSel = $('area-wheel-group');
         const specWrap = $('area-specific-type-field');
         const specSel = $('area-type');
-        if (!wgSel || !specWrap || !specSel) return;
+        if (!wgSel || !specWrap || !specSel || !specSel.options) return;
         const wg = wgSel.value || 'all';
         if (wg === 'all') {
             specWrap.hidden = true;
@@ -64,7 +64,7 @@
             const rawType = button.dataset.type || 'all';
             const wgSel = $('area-wheel-group');
             const specSel = $('area-type');
-            if (wgSel && specSel) {
+            if (wgSel && specSel && specSel.options) {
                 if (rawType === 'all') {
                     wgSel.value = 'all';
                     syncAreaWheelGroup(false);
