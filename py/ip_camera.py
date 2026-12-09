@@ -19,15 +19,32 @@ CAMERA_SLOT_SETTING_KEYS = {
 }
 
 _SCHEME_RE = re.compile(r'^(https?|rtsps?)://', re.IGNORECASE)
-_HOST_PORT_RE = re.compile(r'^[a-zA-Z0-9._-]+:\d{2,5}(/.*)?$')
+_HOST_PORT_RE = re.compile(r'^[a-zA-Z0-9._-]+:\d{1,5}(/.*)?$')
+
+
+def _parse_valid_camera_parts(text: str):
+    """Phân tích và kiểm tra scheme, hostname cùng giới hạn cổng TCP 1..65535."""
+    candidate = text if _SCHEME_RE.match(text) else ('http://' + text)
+    try:
+        parts = urlsplit(candidate)
+        port = parts.port
+    except ValueError:
+        return None
+    if not parts.hostname:
+        return None
+    if port is not None and not (1 <= port <= 65535):
+        return None
+    return parts
 
 
 def is_ip_camera_url(value: str) -> bool:
-    """Trả về True nếu chuỗi là URL camera IP (http/https/rtsp hoặc host:port)."""
+    """Trả về True nếu chuỗi là URL camera IP hợp lệ (http/https/rtsp hoặc host:port)."""
     text = (value or '').strip()
     if not text:
         return False
-    return bool(_SCHEME_RE.match(text) or _HOST_PORT_RE.match(text))
+    if not (_SCHEME_RE.match(text) or _HOST_PORT_RE.match(text)):
+        return False
+    return _parse_valid_camera_parts(text) is not None
 
 
 def normalize_ip_camera_url(value: str) -> str:
@@ -35,16 +52,30 @@ def normalize_ip_camera_url(value: str) -> str:
     text = (value or '').strip()
     if not is_ip_camera_url(text):
         return ''
-    if not _SCHEME_RE.match(text):
-        text = 'http://' + text
-    parts = urlsplit(text)
-    if not parts.netloc:
+    parts = _parse_valid_camera_parts(text)
+    if parts is None:
         return ''
     scheme = parts.scheme.lower()
     path = parts.path
     if scheme in ('http', 'https') and path in ('', '/'):
         path = '/video'
     return urlunsplit((scheme, parts.netloc, path, parts.query, ''))
+
+
+def redact_ip_camera_url(value: str) -> str:
+    """Ẩn mật khẩu nhúng trong URL RTSP/HTTP khi hiển thị chẩn đoán hoặc ghi log."""
+    normalized = normalize_ip_camera_url(value)
+    if not normalized:
+        return ''
+    parts = urlsplit(normalized)
+    if parts.password is None:
+        return normalized
+    host = parts.hostname or ''
+    if ':' in host and not host.startswith('['):
+        host = f'[{host}]'
+    port_suffix = f':{parts.port}' if parts.port is not None else ''
+    user_prefix = f'{parts.username}:***@' if parts.username else '***@'
+    return urlunsplit((parts.scheme, f'{user_prefix}{host}{port_suffix}', parts.path, parts.query, ''))
 
 
 def open_ip_capture(raw_url: str):
@@ -68,14 +99,16 @@ def open_ip_capture(raw_url: str):
 
 
 def probe_ip_camera(raw_url: str) -> dict:
-    """Kiểm tra kết nối tới camera IP, trả về dict {ok, message, normalized_url}."""
+    """Kiểm tra kết nối tới camera IP, trả về dict {ok, message, normalized_url, display_url}."""
     normalized = normalize_ip_camera_url(raw_url)
     if not normalized:
         return {
             'ok': False,
             'message': 'Đường dẫn chưa đúng định dạng (VD: http://192.168.1.15:8080/video).',
             'normalized_url': '',
+            'display_url': '',
         }
+    display_url = redact_ip_camera_url(normalized)
     cap = None
     try:
         cap, frame, normalized = open_ip_capture(normalized)
@@ -84,12 +117,14 @@ def probe_ip_camera(raw_url: str) -> dict:
             'ok': True,
             'message': f'Kết nối thành công ({width}×{height}).',
             'normalized_url': normalized,
+            'display_url': redact_ip_camera_url(normalized),
         }
     except Exception:
         return {
             'ok': False,
             'message': 'Không kết nối được tới camera. Kiểm tra IP, cổng (mặc định 8080), đã bấm Start server trên IP Webcam và cùng mạng Wi-Fi.',
             'normalized_url': normalized,
+            'display_url': display_url,
         }
     finally:
         if cap is not None:

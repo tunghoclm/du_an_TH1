@@ -53,9 +53,54 @@ def samples():
     return output
 
 
+def char_similarity(predicted: str, expected: str) -> float:
+    """Độ chính xác ký tự OCR (0.0..1.0) theo khoảng cách chỉnh sửa Levenshtein trên plate_key."""
+    pred = plate_key(predicted)
+    exp = plate_key(expected)
+    if not exp and not pred:
+        return 1.0
+    if not exp or not pred:
+        return 0.0
+    prev = list(range(len(exp) + 1))
+    for i, ch_p in enumerate(pred, 1):
+        curr = [i]
+        for j, ch_e in enumerate(exp, 1):
+            cost = 0 if ch_p == ch_e else 1
+            curr.append(min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost))
+        prev = curr
+    dist = prev[-1]
+    return round(max(0.0, 1.0 - dist / max(len(pred), len(exp))), 4)
+
+
+def summarize_results(results):
+    """Tổng hợp tỷ lệ phát hiện biển, độ chính xác khớp hoàn toàn, độ chính xác ký tự và tốc độ xử lý."""
+    by_profile = {}
+    for row in results:
+        by_profile.setdefault(row['profile'], []).append(row)
+    summary = {}
+    for profile, rows in by_profile.items():
+        total = len(rows)
+        if not total:
+            continue
+        detected_count = sum(1 for r in rows if r.get('detected'))
+        exact_count = sum(1 for r in rows if r.get('correct'))
+        char_scores = [float(r.get('char_accuracy', 1.0 if r.get('correct') else 0.0)) for r in rows]
+        latencies = [float(r['ms']) for r in rows if 'ms' in r]
+        summary[profile] = {
+            'cases': total,
+            'detection_rate': round(detected_count / total, 4),
+            'exact_accuracy': round(exact_count / total, 4),
+            'char_accuracy': round(sum(char_scores) / total, 4),
+            'median_ms': round(statistics.median(latencies), 1) if latencies else 0.0,
+            'mean_ms': round(statistics.mean(latencies), 1) if latencies else 0.0,
+        }
+    return summary
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output')
+    parser.add_argument('--summary-output')
     parser.add_argument('--repeat', type=int, default=2)
     args = parser.parse_args()
     results = []
@@ -75,12 +120,19 @@ def main():
                     plate = fn(path)[0]
                     elapsed.append((time.perf_counter() - started) * 1000)
                     plates.append(plate)
+                detected = any(bool(plate_key(p)) for p in plates)
+                char_acc = round(statistics.mean(char_similarity(p, expected) for p in plates), 4)
                 row = dict(case=name, profile=profile, ms=round(statistics.median(elapsed)),
-                           correct=all(plate_key(p) == expected for p in plates), predictions=plates)
+                           detected=detected, correct=all(plate_key(p) == expected for p in plates),
+                           char_accuracy=char_acc, predictions=plates)
                 results.append(row)
                 print(json.dumps(row), flush=True)
+    summary = summarize_results(results)
+    print(json.dumps({'summary': summary}), flush=True)
     if args.output:
         Path(args.output).write_text(json.dumps(results, indent=2), encoding='utf-8')
+    if args.summary_output:
+        Path(args.summary_output).write_text(json.dumps(summary, indent=2), encoding='utf-8')
 
 
 if __name__ == '__main__':
