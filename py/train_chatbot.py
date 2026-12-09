@@ -110,9 +110,9 @@ def _print_candidate_report(report):
     hf = report['heldout_facts']
     cmp_info = report['comparison']
     print(f'  - Rò rỉ tập kiểm thử       : {report["leakage_count"]} câu')
-    print(f'  - LOO trên tập train       : {loo["correct"]}/{loo["sample_count"]} ({loo["accuracy"]:.1%})')
-    print(f'  - Kiểm thử độc lập #1 (hội thoại): {hi["passed"]}/{hi["total"]} ({hi["pass_rate"]:.1%})')
-    print(f'  - Kiểm thử độc lập #2 (nghiệp vụ/riêng tư): {hf["passed"]}/{hf["total"]} ({hf["pass_rate"]:.1%})')
+    print(f'  - LOO trên tập train       : {loo["correct"]}/{loo["sample_count"]} ({loo["accuracy"]:.1%}) | Macro-F1: {loo.get("macro_f1", 0.0):.1%}')
+    print(f'  - Kiểm thử độc lập #1 (hội thoại): {hi["passed"]}/{hi["total"]} ({hi["pass_rate"]:.1%}) | Macro-F1: {hi.get("macro_f1", 0.0):.1%}')
+    print(f'  - Kiểm thử độc lập #2 (nghiệp vụ/riêng tư): {hf["passed"]}/{hf["total"]} ({hf["pass_rate"]:.1%}) | Macro-F1: {hf.get("macro_f1", 0.0):.1%}')
     if cmp_info['compared_with_active']:
         print(f'  - So với active model      : hồi quy {cmp_info["regressions"]} ca | cải thiện {cmp_info["improvements"]} ca')
     for reason in report.get('gate_failures', []):
