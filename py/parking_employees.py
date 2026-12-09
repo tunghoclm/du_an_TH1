@@ -73,6 +73,13 @@ def _clean_text(value, limit=255):
     return (value or '').strip()[:limit]
 
 
+def _safe_cell(value):
+    """Chống CSV/Excel formula injection cho các ô văn bản xuất ra file."""
+    if isinstance(value, str) and value.lstrip().startswith(('=', '+', '-', '@')):
+        return "'" + value
+    return value
+
+
 def _clean_int(value, default=0):
     raw = (value or '').strip().replace(',', '').replace('.', '')
     if not raw:
@@ -152,20 +159,42 @@ def enrich_employee(row):
     return item
 
 
+def _parse_clock_minutes(raw):
+    text = (raw or '').strip()
+    if len(text) == 5 and text[2] == ':':
+        try:
+            h, m = int(text[:2]), int(text[3:5])
+            if 0 <= h <= 23 and 0 <= m <= 59:
+                return h * 60 + m
+        except ValueError:
+            return None
+    return None
+
+
 def _format_attendance_row(row):
     item = dict(row)
-    ci = item.get('check_in') or ''
-    co = item.get('check_out') or ''
+    ci = (item.get('check_in') or '').strip()
+    co = (item.get('check_out') or '').strip()
     item['check_in_label'] = ci[11:16] if len(ci) >= 16 else (ci or '—')
     item['check_out_label'] = co[11:16] if len(co) >= 16 else ('Đang trực' if item.get('status') == 'working' else (co or '—'))
     duration = '—'
     mins = 0
     if len(ci) >= 16 and len(co) >= 16:
         try:
-            mins = max(0, int((datetime.fromisoformat(co) - datetime.fromisoformat(ci)).total_seconds() // 60))
+            dt_in = datetime.fromisoformat(ci)
+            dt_out = datetime.fromisoformat(co)
+            diff = int((dt_out - dt_in).total_seconds() // 60)
+            if diff < 0 and dt_in.date() == dt_out.date():
+                diff += 1440
+            mins = max(0, diff)
             duration = f"{mins // 60}h {mins % 60:02d}p"
         except ValueError:
             mins = 0
+    else:
+        m_in, m_out = _parse_clock_minutes(ci), _parse_clock_minutes(co)
+        if m_in is not None and m_out is not None:
+            mins = (m_out - m_in) if m_out >= m_in else (1440 - m_in + m_out)
+            duration = f"{mins // 60}h {mins % 60:02d}p"
     item['duration_minutes'] = mins
     item['duration_label'] = duration
     status_labels = {
@@ -419,7 +448,7 @@ def export_employees(rows):
         'Phụ cấp (VNĐ)', 'Giảm trừ (VNĐ)', 'Thực nhận (VNĐ)', 'Ghi chú'
     ])
     for e in rows:
-        writer.writerow([
+        writer.writerow([_safe_cell(v) for v in [
             e['code'],
             e.get('attendance_code') or '',
             e.get('fullname') or '',
@@ -434,7 +463,7 @@ def export_employees(rows):
             e.get('deduction_sub') or 0,
             e.get('net_salary') or 0,
             e.get('customer_note') or '',
-        ])
+        ]])
     return buf.getvalue().encode('utf-8')
 
 
@@ -518,7 +547,7 @@ def _export_employees_xlsx(rows, generated_by='Admin'):
             e.get('customer_note') or '',
         ]
         for col_idx, val in enumerate(values, 1):
-            cell = ws.cell(row=r, column=col_idx, value=val)
+            cell = ws.cell(row=r, column=col_idx, value=_safe_cell(val))
             cell.border = border
             cell.font = Font(
                 name='Calibri',
@@ -663,7 +692,7 @@ def _export_payroll_csv(rows, month=''):
         'Lý do giảm trừ', 'Thực nhận (VNĐ)', 'Số tài khoản', 'Ngân hàng', 'Chủ tài khoản'
     ])
     for idx, e in enumerate(rows, 1):
-        writer.writerow([
+        writer.writerow([_safe_cell(v) for v in [
             idx,
             e['code'],
             e.get('attendance_code') or '',
@@ -680,7 +709,7 @@ def _export_payroll_csv(rows, month=''):
             e.get('bank_account') or '',
             e.get('bank_name') or '',
             e.get('bank_holder') or '',
-        ])
+        ]])
     writer.writerow([
         '', '', '', 'TỔNG CỘNG', '', '',
         totals['worked_shifts'], '', totals['base_earned'],
@@ -762,7 +791,7 @@ def _export_payroll_xlsx(rows, month='', generated_by='Admin'):
             e.get('bank_holder') or '',
         ]
         for col_idx, val in enumerate(values, 1):
-            cell = ws.cell(row=r, column=col_idx, value=val)
+            cell = ws.cell(row=r, column=col_idx, value=_safe_cell(val))
             cell.border = border
             cell.font = Font(
                 name='Calibri',
@@ -803,7 +832,7 @@ def _export_payroll_xlsx(rows, month='', generated_by='Admin'):
         else:
             cell.alignment = Alignment(horizontal='left', vertical='center')
 
-    widths = [6, 12, 14, 24, 20, 18, 22, 16, 8, 12, 17, 15, 15, 22, 18, 18, 15, 22]
+    widths = [6, 13, 14, 24, 20, 16, 9, 13, 17, 15, 15, 22, 18, 18, 16, 22]
     for idx, w in enumerate(widths, 1):
         ws.column_dimensions[get_column_letter(idx)].width = w
 
