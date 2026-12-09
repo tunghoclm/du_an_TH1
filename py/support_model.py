@@ -100,6 +100,8 @@ def train(documents):
 def predict(model, text, threshold):
     normalized = normalize(text)
     query = vector(text, model['idf'], model['unknown'])
+    query_words = {term: value for term, value in query.items() if term.startswith('w:')}
+    word_norm = math.sqrt(sum(value * value for value in query_words.values())) or 1.0
     ranked = {}
     for sample in model['samples']:
         score = 1.0 if normalized == sample['normalized'] else sum(
@@ -107,11 +109,12 @@ def predict(model, text, threshold):
         key = sample['document_id']
         ranked[key] = max(ranked.get(key, 0), score)
     topic_vectors = model.get('topic_vectors') or {}
-    for document in model['documents']:
-        t_vec = topic_vectors.get(str(document['id'])) or topic_vectors.get(document['id'])
-        if t_vec:
-            t_score = sum(value * t_vec.get(term, 0) for term, value in query.items())
-            ranked[document['id']] = max(ranked.get(document['id'], 0), t_score)
+    if query_words and topic_vectors:
+        for document in model['documents']:
+            t_vec = topic_vectors.get(str(document['id'])) or topic_vectors.get(document['id'])
+            if t_vec:
+                t_score = 0.95 * sum((value / word_norm) * t_vec.get(term, 0) for term, value in query_words.items())
+                ranked[document['id']] = max(ranked.get(document['id'], 0), t_score)
     choices = sorted(ranked.items(), key=lambda item: (-item[1], item[0]))
     best_id, score = choices[0]
     second_id, second_score = choices[1] if len(choices) > 1 else (None, 0.0)
