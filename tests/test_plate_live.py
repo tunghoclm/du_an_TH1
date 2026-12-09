@@ -146,6 +146,25 @@ class PlateLiveTests(unittest.TestCase):
         self.assertIs(out_img, frame)
         self.assertGreaterEqual(elapsed_ms, 0)
 
+    def test_benchmark_char_similarity_and_profile_summary(self):
+        spec = importlib.util.spec_from_file_location('benchmark_plate_test_mod', ROOT / 'tests/benchmark_plate.py')
+        bench = importlib.util.module_from_spec(spec)
+        with patch.dict(sys.modules, {'plate_recognition': self.recognition}):
+            spec.loader.exec_module(bench)
+        self.assertEqual(bench.char_similarity('51F-123.45', '51F12345'), 1.0)
+        self.assertEqual(bench.char_similarity('51F-12348', '51F12345'), round(7 / 8, 4))
+        self.assertEqual(bench.char_similarity('', '51F12345'), 0.0)
+        summary = bench.summarize_results([
+            {'case': 'clear', 'profile': 'live', 'ms': 110, 'detected': True, 'correct': True, 'char_accuracy': 1.0},
+            {'case': 'glare', 'profile': 'live', 'ms': 150, 'detected': True, 'correct': False, 'char_accuracy': 0.875},
+            {'case': 'blur', 'profile': 'live', 'ms': 130, 'detected': False, 'correct': False, 'char_accuracy': 0.0},
+        ])
+        self.assertEqual(summary['live']['cases'], 3)
+        self.assertAlmostEqual(summary['live']['detection_rate'], round(2 / 3, 4))
+        self.assertAlmostEqual(summary['live']['exact_accuracy'], round(1 / 3, 4))
+        self.assertAlmostEqual(summary['live']['char_accuracy'], round(1.875 / 3, 4))
+        self.assertEqual(summary['live']['median_ms'], 130.0)
+
 
 if __name__ == '__main__':
     unittest.main()
