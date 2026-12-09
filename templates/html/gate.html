@@ -1,0 +1,511 @@
+{% extends "_cabin_layout.html" %}
+{% set active_page = direction %}
+{% set is_entry = (direction == 'entry') %}
+{% set has_preview = (preview_url is not none and preview_url != '') %}
+{% set occ_rate = ((counts.occupied * 100 / counts.total)|round|int) if counts and counts.total else 0 %}
+
+{% block title %}{{ 'Xe vào bãi' if is_entry else 'Xe ra bãi' }} — Smart Parking{% endblock %}
+{% block breadcrumb %}{{ 'Cổng xe vào bãi' if is_entry else 'Cổng xe ra bãi' }}{% endblock %}
+{% block extra_css %}
+<link rel="stylesheet" href="/css/entry_exit.css">
+<link rel="stylesheet" href="/css/alerts.css">
+{% endblock %}
+
+{% block content %}
+<div class="page-heading">
+  <div>
+    <h1>
+      {{ 'XE VÀO BÃI' if is_entry else 'XE RA BÃI' }}
+      <span class="simulation-label">
+        <span class="live-dot"></span>
+        {{ 'LÀN VÀO · AI OCR' if is_entry else 'LÀN RA · AI OCR' }}
+      </span>
+    </h1>
+    <p>
+      {% if is_entry %}
+        Nhận diện biển số phương tiện vào bãi, phân loại xe và gán vị trí ô đỗ
+      {% else %}
+        Nhận diện biển số phương tiện rời bãi, đối chiếu lượt gửi và tính phí tự động theo khung giờ
+      {% endif %}
+    </p>
+  </div>
+  <div class="heading-actions">
+    <div class="segmented">
+      <a href="{{ url_for('entry') }}" class="{% if is_entry %}selected{% endif %}">Làn Xe Vào</a>
+      <a href="{{ url_for('exit_gate') }}" class="{% if not is_entry %}selected{% endif %}">Làn Xe Ra</a>
+    </div>
+    <a href="{{ url_for('gate') }}" class="btn btn-outline">Tổng quan 2 làn</a>
+  </div>
+</div>
+
+{% if counts is defined and counts %}
+<div class="monitor-summary">
+  <div>
+    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9 17V7h4a3 3 0 0 1 0 6H9"/></svg>
+    <div>
+      <span>Tổng sức chứa</span>
+      <strong>{{ counts.total }} chỗ</strong>
+      <small>Hệ thống bãi xe thông minh</small>
+    </div>
+  </div>
+  <div>
+    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 8-2 2-1.5-3.7A2 2 0 0 0 15.646 5H8.4a2 2 0 0 0-1.903 1.257L5 10 3 8"/><path d="M7 14h.01"/><path d="M17 14h.01"/><rect width="18" height="8" x="3" y="10" rx="2"/><path d="M5 18v2"/><path d="M19 18v2"/></svg>
+    <div>
+      <span>Đang trong bãi</span>
+      <strong>{{ counts.occupied }} xe</strong>
+      <small>Chiếm {{ occ_rate }}% công suất</small>
+    </div>
+  </div>
+  <div>
+    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+    <div>
+      <span>Sẵn sàng tiếp nhận</span>
+      <strong>{{ counts.available }} chỗ trống</strong>
+      <small>Bảo trì: {{ counts.maintenance }} vị trí</small>
+    </div>
+  </div>
+  <div class="monitor-area-summary">
+    {% if area_stats %}
+      {% for area_name, a in area_stats.items() %}
+        <span>Khu {{ area_name }}: <b>{{ a.available }} trống</b></span>
+      {% endfor %}
+    {% else %}
+      <span>Chế độ: <b>{{ 'Xe vào bãi' if is_entry else 'Xe ra bãi' }}</b></span>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+
+<form method="POST"
+      action="{{ url_for('entry' if is_entry else 'exit_gate') }}"
+      enctype="multipart/form-data"
+      id="gate-form"
+      class="lanes-grid"
+      data-direction="{{ direction }}"
+      data-camera-url="{{ url_for('gate_camera', direction=direction) }}"
+      data-vietqr-bin="{{ vietqr_bank_bin }}"
+      data-vietqr-bank-name="{{ vietqr_bank_name }}"
+      data-vietqr-account="{{ vietqr_account_number }}"
+      data-vietqr-name="{{ vietqr_account_name }}"
+      data-vietqr-template="{{ vietqr_template }}">
+
+  <input type="hidden" name="token" id="gate-token" value="{{ token }}">
+  <input type="hidden" name="checked_plate" id="checked-plate" value="{{ plate }}">
+  <input type="hidden" name="source" id="source-select" value="{{ source }}">
+  <input type="hidden" name="manual_fallback" id="manual-fallback-input" value="{{ '1' if manual_fallback else '0' }}">
+
+  <!-- CỘT TRÁI: CAMERA TRỰC TIẾP / TẢI ẢNH -->
+  <section class="panel lane-panel gate-media">
+    {% if counts is defined and counts %}
+    <div class="gate-kpi-strip" aria-label="Tình trạng bãi xe">
+      <div class="gate-kpi-chip">
+        <span>Đang trong bãi</span>
+        <strong>{{ counts.occupied }}<small>/{{ counts.total }} chỗ ({{ occ_rate }}%)</small></strong>
+      </div>
+      <div class="gate-kpi-chip">
+        <span>Chỗ còn trống</span>
+        <strong class="is-available">{{ counts.available }} chỗ</strong>
+      </div>
+      <div class="gate-kpi-chip is-areas">
+        <span>Theo khu</span>
+        <div class="gate-area-pills">
+          {% if area_stats %}
+            {% for area_name, a in area_stats.items() %}
+              <span>Khu {{ area_name }}: <b>{{ a.available }}</b></span>
+            {% endfor %}
+          {% else %}
+            <span>Bảo trì: <b>{{ counts.maintenance }}</b></span>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="lane-heading">
+      <div>
+        <span class="lane-icon {{ 'entry' if is_entry else 'exit' }}">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+        </span>
+        <div>
+          <h2 id="media-source-label">{{ 'Camera trực tiếp' if source == 'camera' else ('Ảnh tải lên' if source == 'upload' else 'Nhập tay dự phòng') }}</h2>
+          <p>{{ 'Camera AI nhận diện biển số làn vào' if is_entry else 'Camera AI nhận diện biển số làn ra' }}</p>
+        </div>
+      </div>
+
+      <div class="segmented" role="group" aria-label="Chọn nguồn hình ảnh">
+        <button type="button"
+                class="{% if source == 'camera' %}selected{% endif %}"
+                data-source="camera"
+                aria-pressed="{{ 'true' if source == 'camera' else 'false' }}">
+          Camera trực tiếp
+        </button>
+        <button type="button"
+                class="{% if source == 'upload' %}selected{% endif %}"
+                data-source="upload"
+                aria-pressed="{{ 'true' if source == 'upload' else 'false' }}">
+          Tải ảnh biển số
+        </button>
+        <button type="button"
+                class="{% if source == 'manual' %}selected{% endif %}"
+                data-source="manual"
+                aria-pressed="{{ 'true' if source == 'manual' else 'false' }}">
+          Nhập tay dự phòng
+        </button>
+      </div>
+    </div>
+
+    <div class="gate-cameras-pair">
+      <!-- Camera 1: Nhận diện biển số / Ảnh tải lên -->
+      <div class="camera-frame">
+        <div class="lane-photo-head">
+          <span>Camera biển số · {{ 'vào' if is_entry else 'ra' }}</span>
+          <span class="lane-photo-tag">{{ 'IN-OCR' if is_entry else 'OUT-OCR' }}</span>
+        </div>
+        <div class="camera-video-layer">
+          <video id="camera-video" playsinline muted hidden></video>
+          <img id="camera-ip-stream" class="preview-img" alt="Camera IP trực tiếp" hidden>
+          <canvas id="camera-overlay" hidden></canvas>
+
+          {% if has_preview %}
+            <img id="camera-snapshot"
+                 class="preview-img"
+                 src="{{ preview_url }}"
+                 alt="Ảnh nhận diện biển số">
+          {% else %}
+            <img id="camera-snapshot" class="preview-img" alt="Ảnh nhận diện biển số" hidden>
+          {% endif %}
+
+          <div class="camera-empty-state" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+            <strong>{{ 'Camera nhận diện làn vào' if is_entry else 'Camera nhận diện làn ra' }}</strong>
+            <span>Bấm "Bắt đầu" để quét hoặc chọn "Tải ảnh biển số"</span>
+          </div>
+        </div>
+        <span class="gate-cam-corner">{{ 'IN-OCR' if is_entry else 'OUT-OCR' }}</span>
+      </div>
+
+      <!-- Camera 2: Toàn cảnh -->
+      <div class="lane-photo-box gate-overview-frame" data-overview-box="{{ direction }}">
+        <div class="lane-photo-head">
+          <span>Camera toàn cảnh · {{ 'vào' if is_entry else 'ra' }}</span>
+          <button type="button" class="lane-overview-btn"
+                  data-overview-toggle="{{ direction }}"
+                  data-default-device="{{ device_settings[direction ~ '_overview_camera'] if device_settings else '' }}"
+                  aria-pressed="false">Bật toàn cảnh</button>
+        </div>
+        <video class="lane-overview-video" data-overview-video="{{ direction }}" autoplay playsinline muted hidden></video>
+        <img class="lane-overview-video" data-overview-stream="{{ direction }}" alt="Toàn cảnh IP làn {{ 'vào' if is_entry else 'ra' }}" hidden>
+        <div class="lane-photo-empty" data-overview-empty="{{ direction }}">
+          <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+          <span>Toàn cảnh làn {{ 'vào' if is_entry else 'ra' }}</span>
+          <small>Nhấn "Bật toàn cảnh" để xem trực tiếp</small>
+        </div>
+        <span class="gate-cam-corner">{{ 'IN-VIEW' if is_entry else 'OUT-VIEW' }}</span>
+      </div>
+    </div>
+
+    <div class="lane-content">
+      <!-- Điều khiển Camera -->
+      {% set all_cam_vals = [device_settings.entry_plate_camera, device_settings.exit_plate_camera, device_settings.entry_overview_camera, device_settings.exit_overview_camera] if device_settings else [] %}
+      <div id="camera-controls" class="camera-Controls-bar" style="margin-top:0;" {% if source != 'camera' %}hidden{% endif %}>
+        <select id="camera-select"
+                data-default-device="{{ device_settings[direction ~ '_plate_camera'] if device_settings else '' }}"
+                data-ip-cameras="{{ all_cam_vals|join('|') }}"
+                aria-label="Chọn thiết bị camera">
+          <option value="">Mặc định (Camera chính)</option>
+        </select>
+        <button type="button" id="camera-refresh" class="btn btn-outline">Làm mới</button>
+        <button type="button" id="camera-start" class="btn btn-primary camera-toggle" aria-pressed="false">Bắt đầu</button>
+        <button type="button" id="camera-capture" class="btn btn-outline camera-capture" title="Chụp khung hình hiện tại và nhận diện biển số" disabled><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3Z"/><circle cx="12" cy="13" r="4"/></svg><span id="camera-capture-label">Chụp</span></button>
+      </div>
+
+      <div id="camera-status" class="camera-status-bar" style="margin-top:0;" {% if source != 'camera' %}hidden{% endif %}>
+        Camera đang tắt. Bấm "Bắt đầu" để quét biển số trực tiếp.
+      </div>
+
+      <!-- Điều khiển Tải ảnh -->
+      <div id="upload-panel" {% if source != 'upload' %}hidden{% endif %}>
+        <div class="form-field">
+          <label for="image">Chọn ảnh biển số xe (.jpg, .png, .webp)</label>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+            <input type="file" id="image" name="image" accept=".jpg,.jpeg,.png,.webp,.bmp" style="flex:1;">
+            <button type="submit"
+                    id="image-recognize-button"
+                    name="action"
+                    value="recognize"
+                    formnovalidate
+                    class="btn btn-primary">
+              Nhận diện từ ảnh
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Điều khiển Nhập tay dự phòng -->
+      <div id="manual-panel" class="manual-fallback-panel" {% if source != 'manual' %}hidden{% endif %}>
+        <div class="manual-fallback-banner">
+          <span>⚠️ Chế độ nhập tay dự phòng (không có ảnh camera) — bắt buộc ghi rõ lý do.</span>
+        </div>
+        <div class="manual-reason-chips" role="group" aria-label="Chọn nhanh lý do dự phòng">
+          {% for r_opt in (manual_reasons or []) %}
+            <button type="button" class="manual-reason-chip" data-manual-reason-chip="{{ r_opt }}">{{ r_opt }}</button>
+          {% endfor %}
+        </div>
+        <div class="form-field" style="margin:0;">
+          <label for="manual-reason">Lý do nhập tay dự phòng (bắt buộc, 3–300 ký tự)</label>
+          <input type="text"
+                 id="manual-reason"
+                 name="manual_reason"
+                 maxlength="300"
+                 value="{{ manual_reason or '' }}"
+                 placeholder="Nhập lý do không có ảnh camera..."
+                 {% if source != 'manual' %}disabled{% endif %}>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CỘT PHẢI: THÔNG TIN BIỂN SỐ & XÁC NHẬN VÀO / RA -->
+  <section class="panel lane-panel gate-details">
+    <div class="lane-heading">
+      <div>
+        <span class="lane-icon {{ 'entry' if is_entry else 'exit' }}">
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+        </span>
+        <div>
+          <h2>{{ 'Phiếu xe vào' if is_entry else 'Phiếu xe ra' }}</h2>
+          <p>{{ 'Nhận diện biển số và chọn vị trí đỗ' if is_entry else 'Đối chiếu phương tiện và xác nhận thu phí' }}</p>
+        </div>
+      </div>
+      {% if plate %}
+        <span class="plate">{{ plate }}</span>
+      {% else %}
+        <span class="badge badge-amber"><span></span>Chờ biển số</span>
+      {% endif %}
+    </div>
+
+    <div class="lane-content">
+      <div class="form-grid">
+        <div class="form-field">
+          <label for="plate">Biển số nhận diện / nhập tay</label>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text"
+                   id="plate"
+                   name="plate"
+                   value="{{ plate }}"
+                   placeholder="VD: 51H-123.45"
+                   autocomplete="off"
+                   style="font-weight:700;letter-spacing:0.04em;text-transform:uppercase;">
+            <button type="submit"
+                    id="recognize-button"
+                    name="action"
+                    value="recognize"
+                    formnovalidate
+                    data-has-preview="{{ 'true' if has_preview else 'false' }}"
+                    class="btn btn-outline"
+                    style="white-space:nowrap;"
+                    {% if not has_preview and not manual_fallback %}hidden{% endif %}>
+              {{ 'Đối chiếu thủ công' if manual_fallback else 'Đối chiếu' }}
+            </button>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="note">Ghi chú lượt {{ 'vào' if is_entry else 'ra' }}</label>
+          <input type="text"
+                 id="note"
+                 name="note"
+                 value="{{ note }}"
+                 placeholder="Nhập ghi chú nếu cần...">
+        </div>
+      </div>
+
+      <div id="gate-capacity-strip" class="gate-capacity-strip" aria-live="polite" hidden></div>
+
+      <div id="gate-result">
+        {% include '_gate_result.html' %}
+      </div>
+
+      {% set can_confirm = (mode == 'exit') or (mode == 'entry' and not no_slots) %}
+      {% if direction == 'entry' %}
+      <div class="lane-actions" style="grid-template-columns: 1fr;">
+        <button type="submit"
+                id="confirm-button"
+                name="action"
+                value="confirm"
+                class="btn btn-primary btn-entry-confirm"
+                style="width:100%;justify-content:center;"
+                {% if not can_confirm %}disabled{% endif %}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+          Xác nhận xe vào
+        </button>
+      </div>
+      {% else %}
+      <div class="lane-actions exit-lane-actions">
+        <button type="submit"
+                id="confirm-button"
+                name="action"
+                value="confirm"
+                class="btn btn-outline btn-exit-confirm"
+                title="Xác nhận cho xe ra bãi"
+                {% if not can_confirm %}disabled{% endif %}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+          <span>Xe ra</span>
+        </button>
+        <button type="submit"
+                id="pay-button"
+                name="action"
+                value="pay"
+                class="btn btn-primary btn-exit-pay"
+                title="Thanh toán và in hóa đơn"
+                {% if not can_confirm %}disabled{% endif %}>
+          <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></svg>
+          <span>Thanh toán &amp; In</span>
+        </button>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</form>
+
+{% if request.args.get('print_invoice') %}
+<iframe id="invoice-print-frame"
+        src="{{ url_for('invoice_print', record_id=request.args.get('print_invoice')|int, autoprint='1') }}"
+        style="position:fixed;top:-9999px;left:-9999px;width:800px;height:600px;border:none;"
+        title="In hóa đơn"></iframe>
+{% endif %}
+
+{% if direction == 'exit' %}
+<!-- MODAL THANH TOÁN KIOTVIET POS -->
+<div id="pos-payment-modal" class="pos-modal-backdrop" hidden>
+  <div class="pos-modal" role="dialog" aria-modal="true" aria-labelledby="pos-modal-title">
+    <div class="pos-modal-header">
+      <div class="pos-modal-title-wrap">
+        <span class="pos-modal-icon">
+          <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></svg>
+        </span>
+        <div>
+          <h3 id="pos-modal-title">Thanh toán vé xe</h3>
+          <span class="pos-modal-subtitle">Giao dịch thu ngân làn xe ra</span>
+        </div>
+      </div>
+      <button type="button" class="pos-modal-close" id="pos-modal-close-btn" aria-label="Đóng cửa sổ">
+        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+      </button>
+    </div>
+
+    <div class="pos-modal-body">
+      <!-- Tóm tắt giao dịch -->
+      <div class="pos-transaction-card">
+        <div class="pos-transaction-main">
+          <div>
+            <span class="pos-label">Biển số phương tiện</span>
+            <span class="pos-plate-badge" id="pos-plate-display">{{ record.plate_number if record else '' }}</span>
+          </div>
+          <div>
+            <span class="pos-label">Vị trí đỗ &amp; Loại xe</span>
+            <strong id="pos-slot-type">{{ (record.slot_name or '—') ~ ' · ' ~ (record.vehicle_type_name or '—') if record else '—' }}</strong>
+          </div>
+          <div>
+            <span class="pos-label">Thời lượng gửi</span>
+            <span class="pos-duration-badge" id="pos-duration-display">{{ fee_preview.duration if fee_preview else '—' }}</span>
+          </div>
+        </div>
+
+        <div class="pos-amount-due-box">
+          <span class="pos-amount-label">KHÁCH CẦN TRẢ</span>
+          <div class="pos-amount-val" id="pos-fee-display" data-fee="{{ fee_preview.fee if fee_preview else 0 }}">
+            {{ "{:,}".format(fee_preview.fee).replace(",", ".") if fee_preview else "0" }} <small>VNĐ</small>
+          </div>
+          <small class="pos-amount-note" id="pos-note-display">{{ fee_preview.note if fee_preview else '' }}</small>
+        </div>
+      </div>
+
+      <!-- Chọn phương thức thanh toán -->
+      <div class="pos-method-tabs" role="tablist">
+        <button type="button" class="pos-tab active" data-pos-method="cash" role="tab" aria-selected="true">
+          <span>💵 Tiền mặt</span>
+        </button>
+        <button type="button" class="pos-tab" data-pos-method="transfer" role="tab" aria-selected="false">
+          <span>📲 Chuyển khoản VietQR</span>
+        </button>
+      </div>
+
+      <!-- Tab Tiền mặt -->
+      <div class="pos-tab-content" id="pos-tab-cash">
+        <div class="pos-cash-calculator">
+          <div class="form-field" style="margin-bottom:10px;">
+            <label for="pos-discount-input">Giảm giá (<span id="pos-discount-unit-text">VND</span>)</label>
+            <div class="pos-input-group">
+              <input type="text" id="pos-discount-input" inputmode="numeric" value="0" placeholder="0" autocomplete="off">
+              <button type="button" id="pos-discount-unit-btn" class="btn btn-outline btn-sm" title="Đổi đơn vị giảm giá (VND / %)">VND</button>
+            </div>
+          </div>
+          <div class="form-field">
+            <label for="pos-cash-given">Tiền khách đưa (VNĐ)</label>
+            <div class="pos-input-group">
+              <input type="text" id="pos-cash-given" inputmode="numeric" placeholder="Nhập số tiền..." autocomplete="off">
+              <button type="button" id="pos-exact-btn" class="btn btn-outline btn-sm">Vừa đủ</button>
+            </div>
+          </div>
+
+          <!-- Mệnh giá gợi ý -->
+          <div class="pos-chips-label">Mệnh giá gợi ý:</div>
+          <div class="pos-chips-grid" id="pos-cash-chips">
+            <button type="button" class="pos-chip" data-amount="5000">5.000</button>
+            <button type="button" class="pos-chip" data-amount="10000">10.000</button>
+            <button type="button" class="pos-chip" data-amount="20000">20.000</button>
+            <button type="button" class="pos-chip" data-amount="50000">50.000</button>
+            <button type="button" class="pos-chip" data-amount="100000">100.000</button>
+            <button type="button" class="pos-chip" data-amount="200000">200.000</button>
+            <button type="button" class="pos-chip" data-amount="500000">500.000</button>
+          </div>
+
+          <!-- Tiền thừa trả khách -->
+          <div class="pos-change-box" id="pos-change-box">
+            <span>Tiền thừa trả khách:</span>
+            <strong id="pos-change-val">0 VNĐ</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab Chuyển khoản VietQR -->
+      <div class="pos-tab-content" id="pos-tab-transfer" hidden>
+        <div class="pos-qr-card">
+          <div class="pos-qr-image-wrap">
+            <img id="pos-vietqr-img" src="" alt="Mã VietQR thanh toán" width="160" height="160">
+            <div id="pos-qr-loading" class="pos-qr-loading">Đang tải mã VietQR...</div>
+          </div>
+          <div class="pos-qr-info">
+            <div class="pos-qr-bank">{{ vietqr_bank_name }} · {{ vietqr_account_number }}</div>
+            <div class="pos-qr-name">{{ vietqr_account_name }}</div>
+            <div class="pos-qr-amount" id="pos-qr-amount-text">0 VNĐ</div>
+            <div class="pos-qr-memo" id="pos-qr-memo-text">Nội dung: XE ...</div>
+            <small class="pos-qr-hint">Mở ứng dụng Ngân hàng hoặc Ví MoMo/ZaloPay để quét mã thanh toán</small>
+          </div>
+        </div>
+      </div>
+
+      <!-- Checkbox in phiếu thu -->
+      <label class="pos-print-option">
+        <input type="checkbox" id="pos-print-receipt-cb" checked>
+        <span>In phiếu thu hóa đơn ngay sau khi hoàn tất</span>
+      </label>
+    </div>
+
+    <div class="pos-modal-footer">
+      <button type="button" class="btn btn-outline" id="pos-modal-cancel-btn">Bỏ qua (Esc)</button>
+      <button type="button" class="btn btn-primary btn-pos-pay" id="pos-modal-confirm-btn">
+        <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        <span id="pos-confirm-label">Xác nhận thanh toán</span>
+      </button>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="/static/js/gate.js"></script>
+<script src="/static/js/alerts.js" defer></script>
+{% endblock %}
