@@ -217,6 +217,31 @@ class SupportFeedbackAndEvalTests(unittest.TestCase):
         self.assertGreaterEqual(len(leaks), 1)
         self.assertEqual(leaks[0]['matched_training_topic'], 'Rò rỉ thử')
 
+    def test_evaluation_reports_macro_f1_and_matches_multiclause_intents(self):
+        docs = [d for d in support_knowledge.list_documents() if d['enabled']]
+        report = evaluate_chatbot.evaluate_candidate(docs, threshold=0.55)
+        self.assertTrue(report['passed_gate'])
+        self.assertEqual(report['leakage_count'], 0)
+        self.assertEqual(report['heldout_intents']['pass_rate'], 1.0)
+        self.assertEqual(report['heldout_intents']['macro_f1'], 1.0)
+        self.assertEqual(report['heldout_facts']['pass_rate'], 1.0)
+        self.assertEqual(report['heldout_facts']['macro_f1'], 1.0)
+        self.assertIn('macro_f1', report['loo'])
+        self.assertEqual(len(report['loo']['per_topic']), len(docs))
+
+    def test_customer_home_renders_area_availability_and_personal_invoice_link(self):
+        database.occupy_slot('A01', '51F-123.45')
+        database.add_user_vehicle(self.customer_id, '29A-543.21', '29A54321', self.type_id, 'turn', None)
+        database.add_user_vehicle(self.other_id, '30H-999.99', '30H99999', self.type_id, 'turn', None)
+        page = self.customer.get('/')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('Tình trạng chỗ trống theo khu đỗ', page.text)
+        self.assertIn('Khu A', page.text)
+        self.assertIn('Hóa đơn của tôi', page.text)
+        self.assertIn('29A-543.21', page.text)
+        self.assertNotIn('30H-999.99', page.text)
+        self.assertNotIn('51F-123.45', page.text)
+
 
 if __name__ == '__main__':
     unittest.main()
