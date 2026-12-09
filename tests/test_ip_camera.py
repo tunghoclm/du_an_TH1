@@ -147,6 +147,35 @@ class IpCameraTests(unittest.TestCase):
         self.assertEqual(database.get_setting('entry_plate_camera'), 'cam-in-plate-01')
         self.assertEqual(database.get_setting('exit_plate_camera'), 'http://192.168.1.20:8080/video')
 
+    def test_port_bounds_credential_redaction_and_sqlite_datetime_params(self):
+        from datetime import datetime
+        import warnings
+
+        for invalid in ('192.168.1.15:0', '192.168.1.15:70000', 'http://192.168.1.15:99999/video', 'http://:8080/video'):
+            self.assertFalse(ip_camera.is_ip_camera_url(invalid), invalid)
+            self.assertEqual(ip_camera.normalize_ip_camera_url(invalid), '')
+
+        rtsp_auth = 'rtsp://camuser:cam-pass-demo@192.168.1.30:554/stream1'
+        self.assertEqual(
+            ip_camera.redact_ip_camera_url(rtsp_auth),
+            'rtsp://camuser:***@192.168.1.30:554/stream1',
+        )
+        fake_cap = _FakeCapture(frame=self.frame, opened=True, reads=2)
+        with patch.object(ip_camera.cv2, 'VideoCapture', return_value=fake_cap):
+            probed = ip_camera.probe_ip_camera(rtsp_auth)
+        self.assertTrue(probed['ok'])
+        self.assertNotIn('cam-pass-demo', probed['display_url'])
+        self.assertEqual(probed['display_url'], 'rtsp://camuser:***@192.168.1.30:554/stream1')
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always', DeprecationWarning)
+            stamp = datetime(2026, 12, 9, 8, 30, 0)
+            database._exec("INSERT INTO settings(key, value) VALUES (?, ?)", ('probe_checked_at', stamp))
+            rows = database._fetch("SELECT value FROM settings WHERE key = ? AND value >= ?", ('probe_checked_at', stamp))
+        self.assertEqual(rows[0]['value'], '2026-12-09T08:30:00')
+        sqlite_warnings = [w for w in caught if 'datetime adapter' in str(w.message)]
+        self.assertEqual(sqlite_warnings, [])
+
 
 if __name__ == '__main__':
     unittest.main()

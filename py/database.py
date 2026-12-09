@@ -12,7 +12,7 @@ Bao gồm:
 
 import sqlite3
 import os
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 import glob
 from contextlib import contextmanager
@@ -1723,16 +1723,22 @@ def seed_pricing():
     conn.close()
 
 
+def _adapt_params(params):
+    if isinstance(params, dict):
+        return {k: (v.isoformat() if isinstance(v, (datetime, date)) else v) for k, v in params.items()}
+    return tuple(v.isoformat() if isinstance(v, (datetime, date)) else v for v in params)
+
+
 def _fetch(sql, params=()):
     conn = get_connection()
-    rows = conn.execute(sql, params).fetchall()
+    rows = conn.execute(sql, _adapt_params(params)).fetchall()
     conn.close()
     return rows
 
 
 def _exec(sql, params=()):
     conn = get_connection()
-    cur = conn.execute(sql, params)
+    cur = conn.execute(sql, _adapt_params(params))
     conn.commit()
     last = cur.lastrowid
     conn.close()
