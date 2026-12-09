@@ -11,8 +11,8 @@
   },
   {
     "title": "Ghi nhận xe ra",
-    "questions": ["Làm thế nào để ghi nhận xe ra?", "Hướng dẫn xe ra", "Còn xe ra?", "Cho xe ra bãi như thế nào?", "Thanh toán khi lấy xe", "Xe ra"],
-    "answer": "Admin hoặc nhân viên mở Cabin → Xe ra (/exit). Nhập hoặc nhận diện biển số, đối chiếu lượt gửi đang mở và phí hiển thị. Chọn phương thức thanh toán rồi bấm Xác nhận xe ra. Chỉ xe đang gửi trong bãi mới được xác nhận ra. Nếu thông tin không khớp, kiểm tra biển số và chọn Chat với đội ngũ."
+    "questions": ["Làm thế nào để ghi nhận xe ra?", "Hướng dẫn xe ra", "Còn xe ra?", "Cho xe ra bãi như thế nào?", "Thanh toán khi lấy xe", "Xe ra", "Quét mã VietQR khi xe ra"],
+    "answer": "Admin hoặc nhân viên mở Cabin → Xe ra (/exit). Nhập hoặc nhận diện biển số, đối chiếu lượt gửi đang mở, phí hiển thị và mã VietQR (nếu thanh toán chuyển khoản). Chọn phương thức thanh toán rồi bấm Xác nhận xe ra. Chỉ xe đang gửi trong bãi mới được xác nhận ra. Nếu thông tin không khớp, kiểm tra biển số và chọn Chat với đội ngũ."
   },
   {
     "title": "Đăng ký và gia hạn vé tháng",
@@ -31,7 +31,7 @@
   },
   {
     "title": "Sơ đồ ô đỗ và chuyển xe",
-    "questions": ["Xem ô đỗ trống ở đâu?", "Làm sao chuyển xe sang ô khác?", "Sơ đồ bãi đỗ", "Cách chuyển vị trí xe", "Quản lý khu và ô đỗ"],
+    "questions": ["Xem ô đỗ trống ở đâu?", "Làm sao chuyển xe sang ô khác?", "Sơ đồ bãi đỗ", "Cách chuyển vị trí xe", "Quản lý khu và ô đỗ", "Đổi chỗ xe đang đỗ sang ô khác"],
     "answer": "Mở Bãi đỗ (/parking) để xem khu, ô trống và ô có xe. Bạn cũng có thể hỏi tôi số chỗ trống hiện tại của bãi hoặc một khu cụ thể. Admin/nhân viên chọn xe và thao tác chuyển sang ô phù hợp, rồi kiểm tra lại thông tin. Admin quản lý khu/ô và loại xe được phép. Tôi không tra cứu vị trí riêng của từng xe hoặc tự chuyển xe."
   },
   {
@@ -41,8 +41,8 @@
   },
   {
     "title": "Lịch sử gửi xe",
-    "questions": ["Xem lịch sử gửi xe ở đâu?", "Tra cứu lượt xe vào ra", "Lọc lịch sử theo biển số", "Lịch sử di chuyển xe", "Xem lịch sử"],
-    "answer": "Mở Lịch sử (/history), nhập biển số và chọn loại giao dịch, khoảng ngày hoặc khung giờ. Bạn có thể lọc theo thời gian vào hoặc thời gian ra/xóa để đối chiếu. Dữ liệu hiển thị phụ thuộc quyền của tài khoản."
+    "questions": ["Xem lịch sử gửi xe ở đâu?", "Tra cứu lượt xe vào ra", "Lọc lịch sử theo biển số", "Lịch sử di chuyển xe", "Xem lịch sử", "Lọc lịch sử theo giờ phút giây"],
+    "answer": "Mở Lịch sử (/history), nhập biển số và chọn loại giao dịch, khoảng ngày hoặc khung giờ chi tiết đến từng giây (HH:MM:SS). Bạn có thể lọc theo thời gian vào hoặc thời gian ra/xóa để đối chiếu. Dữ liệu hiển thị phụ thuộc quyền của tài khoản."
   },
   {
     "title": "Quản lý khách hàng",
@@ -61,22 +61,22 @@
   },
   {
     "title": "Nhận diện ảnh sai biển số",
-    "questions": ["Nhận diện sai biển số phải làm sao?", "OCR không đọc được biển số", "Cách sửa biển số nhận diện", "Ảnh biển số bị mờ"],
-    "answer": "Chọn ảnh rõ, đủ sáng và thấy toàn bộ biển số. Thử nhận diện lại hoặc sửa biển số ở màn hình Xe vào/Xe ra, rồi bấm Cập nhật biển số và kiểm tra trước khi xác nhận. Không xác nhận lượt xe nếu biển số hoặc xe đối chiếu chưa đúng."
+    "questions": ["Nhận diện sai biển số phải làm sao?", "OCR không đọc được biển số", "Cách sửa biển số nhận diện", "Ảnh biển số bị mờ", "Nhập biển số thủ công khi camera hỏng"],
+    "answer": "Chọn ảnh rõ, đủ sáng và thấy toàn bộ biển số. Thử nhận diện lại hoặc sửa biển số ở màn hình Xe vào/Xe ra, rồi bấm Cập nhật biển số và kiểm tra trước khi xác nhận. Nếu thiết bị hỏng không thể chụp ảnh, nhân viên có thể bật chế độ dự phòng nhập tay kèm lý do bắt buộc. Không xác nhận lượt xe nếu biển số hoặc xe đối chiếu chưa đúng."
   },
   {
     "title": "Sử dụng camera",
-    "questions": ["Không mở được camera", "Cách bật camera nhận diện", "Camera không hiện hình", "Trình duyệt không cho dùng camera"],
-    "answer": "Ở Xe vào/Xe ra, chọn Camera, chọn thiết bị và bấm Bắt đầu. Cấp quyền camera cho trình duyệt; nếu thiết bị đang bị ứng dụng khác sử dụng, đóng ứng dụng đó rồi thử lại. Truy cập bằng localhost hoặc HTTPS để dùng camera. Bạn cũng có thể chọn Tải ảnh và kiểm tra biển số thủ công."
+    "questions": ["Không mở được camera", "Cách bật camera nhận diện", "Camera không hiện hình", "Trình duyệt không cho dùng camera", "Kết nối camera IP điện thoại"],
+    "answer": "Ở Xe vào/Xe ra, chọn Camera, chọn thiết bị và bấm Bắt đầu (hoặc cấu hình đường dẫn IP Webcam / RTSP tại Cài đặt → Thiết bị). Cấp quyền camera cho trình duyệt; nếu thiết bị đang bị ứng dụng khác sử dụng, đóng ứng dụng đó rồi thử lại. Truy cập bằng localhost hoặc HTTPS để dùng camera trình duyệt. Bạn cũng có thể chọn Tải ảnh và kiểm tra biển số thủ công."
   },
   {
     "title": "Báo cáo thống kê",
-    "questions": ["Xem báo cáo doanh thu ở đâu?", "Xuất báo cáo Excel", "Xuất thống kê PDF", "Thống kê lượt gửi xe"],
-    "answer": "Mở Báo cáo/Thống kê (/statistics), chọn bộ lọc thời gian rồi xem lượt gửi, doanh thu và tỷ lệ lấp đầy theo quyền tài khoản. Dùng nút xuất Excel hoặc PDF để tải báo cáo. Tôi không đọc hay tính doanh thu thực tế từ database."
+    "questions": ["Xem báo cáo doanh thu ở đâu?", "Xuất báo cáo Excel", "Xuất thống kê PDF", "Thống kê lượt gửi xe", "Xem lưu lượng xe theo khung giờ"],
+    "answer": "Mở Báo cáo/Thống kê (/statistics), chọn bộ lọc thời gian và cổng để xem lượt gửi, lưu lượng 24 giờ, doanh thu và tỷ lệ lấp đầy theo quyền tài khoản. Dùng nút xuất Excel hoặc PDF để tải báo cáo. Tôi không đọc hay tính doanh thu thực tế từ database."
   },
   {
     "title": "Liên hệ người hỗ trợ",
-    "questions": ["Tôi muốn gặp nhân viên", "Chat với người thật", "Liên hệ quản trị viên", "Cần hỗ trợ trực tiếp"],
+    "questions": ["Tôi muốn gặp nhân viên", "Chat với người thật", "Liên hệ quản trị viên", "Cần hỗ trợ trực tiếp", "Nhắn tin trực tiếp với nhân viên trực"],
     "answer": "Trong cửa sổ Hỗ trợ, quay lại trang đầu và chọn Chat với đội ngũ. Chọn một quản trị viên hoặc nhân viên đang hoạt động rồi gửi nội dung cần hỗ trợ. Họ cần mở cùng máy chủ Smart Parking để đọc và trả lời. Tôi không tự chuyển tin nhắn của bạn sang người khác."
   },
   {
@@ -92,7 +92,7 @@
   {
     "title": "Quản lý và huấn luyện chatbot",
     "questions": ["Huấn luyện AI như thế nào?", "Thêm kiến thức cho chatbot", "AI trả lời sai thì sửa ở đâu?", "Quản lý AI nội bộ ở đâu?"],
-    "answer": "Quản trị viên mở Cài đặt → Trợ lý AI (/settings?section=ai). Thêm hoặc sửa tiêu đề, các cách hỏi và câu trả lời; lưu rồi bấm Huấn luyện. Dùng Thử câu hỏi để kiểm tra phiên bản đã huấn luyện. Chỉ thêm hướng dẫn có thể chia sẻ cho mọi tài khoản; không đưa thông tin khách hàng hoặc bí mật vào kho kiến thức."
+    "answer": "Quản trị viên quản lý kho tri thức tại assets/support_knowledge.json hoặc qua API quản trị /api/support/ai/*, sau đó huấn luyện và đánh giá ứng viên bằng lệnh python py/train_chatbot.py (kiểm định độc lập qua python py/evaluate_chatbot.py). Chỉ kích hoạt mô hình khi đạt bộ kiểm thử độc lập; chỉ thêm hướng dẫn dùng chung, tuyệt đối không đưa thông tin khách hàng hoặc bí mật vào kho kiến thức."
   },
   {
     "title": "Cảm ơn",
