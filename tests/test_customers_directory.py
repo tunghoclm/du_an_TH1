@@ -154,3 +154,27 @@ class CustomerDirectoryTests(unittest.TestCase):
         self.assertNotIn('<script>alert(1)</script>', response.text)
         self.assertIn('&lt;script&gt;', response.text)
         self.assertEqual(self.csv_rows()[1][1], "'=SUM(1,2)")
+
+    def test_profile_validates_dob_and_gender_and_fee_filter_accepts_separators(self):
+        _, bad_errors = self.module.parking_customers.parse_profile({
+            'fullname': 'Khách Kiểm Thử',
+            'dob': '2026-13-40',
+            'gender': 'Invalid',
+        })
+        self.assertTrue(any('YYYY-MM-DD' in e for e in bad_errors))
+        self.assertTrue(any('Giới tính' in e for e in bad_errors))
+
+        _, ok_errors = self.module.parking_customers.parse_profile({
+            'fullname': 'Khách Hợp Lệ',
+            'dob': '1999-05-20',
+            'gender': 'Nam',
+        })
+        self.assertEqual(ok_errors, [])
+
+        cid = self.customer(fullname='Khách Phí Cao')
+        database.add_user_vehicle(cid, '51F-55555', '51F55555', self.type_id, 'turn', None)
+        rid = database.add_entry_record('51F-55555', None, 'A01', self.type_id, 'Xe máy', None)
+        database._exec("UPDATE parking_records SET status='OUT', exit_time=entry_time, fee=150000 WHERE id=?", (rid,))
+        ctx = self.module.parking_customers.customer_context({'min_fee': '100.000', 'max_fee': '200,000'})
+        self.assertEqual(ctx['filter_errors'], [])
+        self.assertEqual(ctx['customer_count'], 1)

@@ -279,11 +279,13 @@ def _border():
 
 
 def _put(cell, value):
-    """Gán giá trị cho ô Excel; chuỗi bắt đầu bằng = + - @ được giữ là văn bản
-    để Excel không hiểu nhầm thành công thức."""
-    cell.value = value
-    if isinstance(value, str) and value[:1] in ('=', '+', '-', '@'):
+    """Gán giá trị cho ô Excel; chuỗi bắt đầu bằng = + - @ (kể cả sau khoảng trắng)
+    được bọc tiền tố nháy đơn và giữ kiểu chuỗi để chống Excel formula injection."""
+    if isinstance(value, str) and value.lstrip().startswith(('=', '+', '-', '@')):
+        cell.value = "'" + value
         cell.data_type = 's'
+        return cell
+    cell.value = value
     return cell
 
 
