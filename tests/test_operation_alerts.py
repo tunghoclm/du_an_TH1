@@ -158,6 +158,20 @@ class OperationAlertTests(unittest.TestCase):
             session['role'] = 'user'
         self.assertEqual(self.client.get('/api/alerts').status_code, 302)
 
+    def test_acknowledge_rejects_invalid_alert_ids_and_collect_sorts_by_urgency(self):
+        for bad_id in (True, False, 0, -5, 'abc', None):
+            with self.assertRaises(ValueError):
+                parking_alerts.acknowledge_alert(bad_id, 'admin')
+
+        now = datetime(2026, 12, 11, 18, 0, 0)
+        self._park('30A-11111', 'A01')
+        self._set_entry_time('30A-11111', now - timedelta(hours=26))
+        self._park('30A-22222', 'A02')
+        self._set_entry_time('30A-22222', now - timedelta(hours=35))
+        data = parking_alerts.collect_alerts(now=now)
+        long_stays = [a for a in data['alerts'] if a['type'] == 'long_stay']
+        self.assertEqual([a['plate'] for a in long_stays], ['30A-22222', '30A-11111'])
+
 
 if __name__ == '__main__':
     unittest.main()
