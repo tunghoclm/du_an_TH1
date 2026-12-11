@@ -242,6 +242,18 @@ class SupportFeedbackAndEvalTests(unittest.TestCase):
         self.assertNotIn('30H-999.99', page.text)
         self.assertNotIn('51F-123.45', page.text)
 
+    def test_pii_scrubber_handles_bearer_new_password_and_invalid_feedback_limit(self):
+        raw = 'Tôi đổi mật khẩu mới là NewPass999 và header Bearer abcdef1234567890 bị lỗi'
+        scrubbed, changed = support_feedback.scrub_pii(raw)
+        self.assertTrue(changed)
+        self.assertNotIn('NewPass999', scrubbed)
+        self.assertNotIn('abcdef1234567890', scrubbed)
+        self.assertIn('[ĐÃ_ẨN_BÍ_MẬT]', scrubbed)
+
+        bad = self.client.get('/api/support/ai/feedback?limit=notanumber')
+        self.assertEqual(bad.status_code, 400)
+        self.assertIn('error', bad.json)
+
 
 if __name__ == '__main__':
     unittest.main()

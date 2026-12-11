@@ -14,8 +14,8 @@ import support_model
 REDACTION_TOKENS = ('[ĐÃ_ẨN_BÍ_MẬT]', '[EMAIL]', '[SĐT]', '[BIỂN_SỐ]', '[MÃ_SỐ]')
 
 _SECRET_RE = re.compile(
-    r'(?i)\b(mật\s*khẩu|mat\s*khau|password|passwd|pwd|otp|token|api[_\s-]*key|secret)'
-    r'\s*(?:là|la|của\s+tôi\s+là|[:=])\s*\S+'
+    r'(?i)(?:\b(mật\s*khẩu(?:\s*(?:mới|cũ))?|mat\s*khau(?:\s*(?:moi|cu))?|password|passwd|pwd|mã\s*otp|ma\s*otp|otp|token|api[_\s-]*key|secret)'
+    r'\s*(?:của\s+tôi\s+là|là|la|[:=])\s*\S+|\b(bearer)\s+[A-Za-z0-9._-]{8,}|\b(?:ghp|gho|github_pat)_[A-Za-z0-9_]{10,})'
 )
 _EMAIL_RE = re.compile(r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b')
 _PHONE_RE = re.compile(r'(?<!\d)(?:\+?84|0)(?:[\s.-]*\d){8,9}(?!\d)')
@@ -38,7 +38,10 @@ def scrub_pii(text):
         return '', False
     cleaned = text.strip()
     original = cleaned
-    cleaned = _SECRET_RE.sub(r'\1: [ĐÃ_ẨN_BÍ_MẬT]', cleaned)
+    cleaned = _SECRET_RE.sub(
+        lambda m: f'{m.group(1) or m.group(2)}: [ĐÃ_ẨN_BÍ_MẬT]' if (m.group(1) or m.group(2)) else '[ĐÃ_ẨN_BÍ_MẬT]',
+        cleaned,
+    )
     cleaned = _EMAIL_RE.sub('[EMAIL]', cleaned)
     cleaned = _PHONE_RE.sub('[SĐT]', cleaned)
     cleaned = _PLATE_RE.sub('[BIỂN_SỐ]', cleaned)
@@ -142,7 +145,16 @@ def submit_feedback(user_id, data):
 def list_feedback(status=None, limit=100):
     if status is not None and status not in ('pending', 'approved', 'rejected'):
         raise FeedbackError('Trạng thái lọc góp ý chưa hợp lệ.')
-    limit = max(1, min(int(limit or 100), 300))
+    if limit is None or limit == '':
+        parsed_limit = 100
+    elif isinstance(limit, bool):
+        raise FeedbackError('Giới hạn danh sách góp ý không hợp lệ.')
+    else:
+        try:
+            parsed_limit = int(limit)
+        except (TypeError, ValueError):
+            raise FeedbackError('Giới hạn danh sách góp ý không hợp lệ.') from None
+    limit = max(1, min(parsed_limit, 300))
     conn = database.get_connection()
     try:
         if status:
