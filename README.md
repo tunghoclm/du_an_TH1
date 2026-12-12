@@ -173,12 +173,12 @@ Tài khoản demo mặc định (đăng nhập tại `/login`):
 | `/entry`       | **Xe vào** — tải ảnh hoặc chọn camera → nhận diện → chọn loại xe / vị trí → xác nhận. Chặn xe đang gửi trong bãi |
 | `/exit`        | **Xe ra** — tải ảnh hoặc chọn camera → nhận diện → kiểm tra lượt gửi / phí, chọn phương thức thanh toán → xác nhận. Chỉ cho xe đang gửi ra bãi |
 | `/history`     | Lịch sử lượt gửi, di chuyển và xóa xe; lọc biển số, giao dịch, ngày, khung giờ theo giờ vào hoặc giờ ra/xóa |
-| `/invoices`    | Hóa đơn thu phí các lượt xe đã ra: tìm mã/biển số/khách hàng; lọc ngày giờ, tuần/tháng/quý/năm và âm lịch, khu/loại xe/phí/phương thức thanh toán; xem chi tiết, xuất CSV và in phiếu thu; khách hàng chỉ thấy xe của mình |
-| `/statistics`  | Thống kê tổng lượt xe, doanh thu, tỉ lệ lấp đầy bãi đỗ; **xuất báo cáo Excel / PDF** |
-| `/customers`   | Danh sách khách hàng với bộ lọc, hồ sơ liên hệ, phương tiện, vé tháng, lịch sử gửi xe và xuất CSV |
-| `/accounts`    | Quản lý tài khoản nhân viên & quản trị viên: cấp tài khoản, phân quyền, khóa/mở khóa |
+| `/invoices`    | Hóa đơn thu phí các lượt xe đã ra: tìm mã/biển số/khách hàng; lọc ngày giờ đến giây (`HH:MM:SS`), tuần/tháng/quý/năm và âm lịch, khu/loại xe/phí/phương thức thanh toán; xem chi tiết, xuất Excel (`.xlsx`) và in phiếu thu; khách hàng chỉ thấy xe của mình |
+| `/statistics`  | Thống kê tổng lượt xe, lưu lượng 24 giờ theo cổng, doanh thu, tỉ lệ lấp đầy bãi đỗ; **xuất báo cáo Excel (4 sheet) / PDF** |
+| `/customers`   | Danh sách khách hàng với bộ lọc, hồ sơ liên hệ, phương tiện, vé tháng, lịch sử gửi xe và xuất Excel/CSV |
+| `/accounts`    | Quản lý hồ sơ nhân viên & quản trị viên: cấp tài khoản, phân quyền chi tiết theo cổng, chấm công ca, bảng lương và khóa/mở khóa |
 | `/pricing`     | Bảng giá xe — 3 bảng: **khung thời gian** (tự đặt giờ/ngày bắt đầu–kết thúc), **loại xe** (tự tạo tên), **giá theo loại xe + thời gian** (lượt/tháng). Ai cũng xem, admin/nhân viên thêm-sửa-xóa |
-| `/settings`    | Cài đặt chế độ gửi xe; tab **Trợ lý AI** riêng dành cho quản trị viên để quản lý kiến thức, huấn luyện và thử chatbot nội bộ |
+| `/settings`    | Cài đặt hệ thống (bố cục KiotViet): thông tin bãi xe, cổng/làn, thiết bị Camera IP và tài khoản thanh toán VietQR. *(Quản trị & huấn luyện Trợ lý AI đi qua `/api/support/ai/*` và CLI `py/train_chatbot.py`)* |
 
 ### Hỗ trợ: chatbot nội bộ và chat với đội ngũ
 
@@ -303,8 +303,8 @@ Các lượt đã chốt lưu số tiền thực thu trong lịch sử, không t
 
 **Xuất báo cáo (Excel / PDF):** tại trang `/statistics`, cạnh bộ lọc thời gian có 2 nút **⬇ Excel** và
 **⬇ PDF** — xuất đúng kỳ đang xem (hôm nay, hôm qua, 7/30 ngày hoặc khoảng ngày tự chọn).
-Mỗi file gồm 3 phần: *Tổng quan* (doanh thu, lượt vào/ra), *Tình trạng theo khu vực* và *Chi tiết lượt xe* trong kỳ.
-- **Excel** (`.xlsx`, thư viện `openpyxl`): 3 sheet cùng tên với 3 phần trên, có dòng tiêu đề, bật lọc và cố định dòng đầu.
+Mỗi file gồm 4 phần: *Tổng quan* (doanh thu, lượt vào/ra), *Lưu lượng theo giờ* (24 khung giờ), *Tình trạng theo khu vực* và *Chi tiết lượt xe* trong kỳ.
+- **Excel** (`.xlsx`, thư viện `openpyxl`): 4 sheet tương ứng, có dòng tiêu đề, bật lọc, cố định dòng đầu và chống Excel Formula Injection.
 - **PDF** (`.pdf`, thư viện `reportlab`): khổ A4 ngang, tự ngắt trang khi có nhiều lượt xe.
 - Quyền xuất giống quyền xem trang Thống kê: chỉ **admin** và **nhân viên**.
 - PDF dùng font **DejaVu Sans đi kèm sẵn trong dự án** (`assets/fonts/`) nên hiển thị đúng tiếng Việt
@@ -326,7 +326,8 @@ Kiểm tra tự động luồng vào / ra (SQLite và ảnh tạm riêng, OCR gi
 
 ```bash
 python -m unittest discover -s tests -v
-node --test tests/gate_camera.test.js tests/parking_ui.test.js tests/history_filter.test.js
+node --test tests/gate_camera.test.js tests/parking_ui.test.js tests/history_filter.test.js tests/alerts_ui.test.js
+python py/evaluate_chatbot.py --file assets/support_knowledge.json
 ```
 
 ## 6. Nhận diện biển số cục bộ và cấu hình mô hình
@@ -375,11 +376,10 @@ Thông số bộ nhận dạng tham khảo từ [tài liệu EasyOCR](https://ww
 
 ## 7. Hướng phát triển thêm (nếu mở rộng)
 
-- Tối ưu tốc độ nhận diện camera hoặc bổ sung theo dõi nhiều biển số trong cùng khung hình.
-- Thêm xác thực người dùng (nhân viên trông xe) và phân quyền.
-- Dùng mô hình OCR chuyên biển số (ví dụ EasyOCR, hoặc model huấn luyện riêng)
-  để tăng độ chính xác với biển số Việt Nam.
-- Thêm thanh toán không tiền mặt (QR code, ví điện tử).
+- Tối ưu tốc độ nhận diện camera trong điều kiện ngược sáng/mưa đêm hoặc bổ sung theo dõi nhiều biển số trong cùng khung hình.
+- Tích hợp điều khiển barie phần cứng vật lý qua mạch relay RS485/GPIO và cảm biến vòng từ tại làn xe.
+- Huấn luyện riêng bộ trọng số YOLOv8 trên tập ảnh biển số thực tế tại bãi xe triển khai.
+- Tích hợp đối soát tự động giao dịch chuyển khoản ngân hàng (Webhook VietQR) và ứng dụng di động cho khách hàng.
 
 ## Quản lý tài khoản (trang Người dùng)
 
