@@ -172,6 +172,14 @@ def record_plate_issues(direction, confirmed_plate, record_id=None, detected_pla
 
 def acknowledge_alert(alert_id, actor, note='', now=None):
     """Đánh dấu đã xem/xử lý sự kiện biển số. ValueError nếu không tồn tại hoặc đã xử lý."""
+    if isinstance(alert_id, bool):
+        raise ValueError('Mã cảnh báo không hợp lệ.')
+    try:
+        alert_id = int(alert_id)
+        if alert_id <= 0:
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValueError('Mã cảnh báo không hợp lệ.') from None
     note = (note or '').strip()
     if len(note) > MAX_NOTE_LEN:
         raise ValueError(f'Ghi chú xử lý tối đa {MAX_NOTE_LEN} ký tự.')
@@ -382,6 +390,19 @@ def slot_record_mismatch_alerts(allowed_areas=None):
     return alerts
 
 
+def _alert_sort_key(alert):
+    severity_rank = SEVERITY_ORDER.get(alert.get('severity'), 9)
+    alert_type = alert.get('type') or ''
+    if alert_type == 'capacity':
+        tie = (0, -float(alert.get('percent') or 0.0), alert.get('id') or '')
+    elif alert_type == 'long_stay':
+        tie = (1, -float(alert.get('duration_hours') or 0.0), alert.get('id') or '')
+    else:
+        since = alert.get('since') or ''
+        tie = (2, 0.0, '' if not since else since)
+    return (severity_rank, alert_type, tie[0], tie[1], tie[2])
+
+
 def collect_alerts(now=None, allowed_areas=None, allowed_gates=None, plate_limit=50):
     """Tổng hợp mọi cảnh báo đang mở.
     allowed_areas / allowed_gates: tập tên khu / cổng thuộc phạm vi người xem (None = toàn bộ)."""
@@ -393,7 +414,7 @@ def collect_alerts(now=None, allowed_areas=None, allowed_gates=None, plate_limit
     if settings['plate_mismatch_enabled']:
         alerts += slot_record_mismatch_alerts(allowed_areas)
         alerts += get_plate_events('open', plate_limit, allowed_gates)
-    alerts.sort(key=lambda a: (SEVERITY_ORDER.get(a['severity'], 9), a['type']))
+    alerts.sort(key=_alert_sort_key)
     counts = {'total': len(alerts), 'critical': 0, 'warning': 0, 'info': 0,
               'long_stay': 0, 'capacity': 0, 'plate_mismatch': 0}
     for alert in alerts:

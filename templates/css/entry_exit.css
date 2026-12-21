@@ -412,6 +412,20 @@
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
 }
 
+.pos-tab:disabled,
+.pos-tab.is-disabled {
+  color: #94a3b8;
+  background: transparent;
+  opacity: 0.6;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+.pos-tab:disabled:hover,
+.pos-tab.is-disabled:hover {
+  color: #94a3b8;
+}
+
 /* Nội dung tính tiền mặt */
 .pos-cash-calculator {
   display: flex;
