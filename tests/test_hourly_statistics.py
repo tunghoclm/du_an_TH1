@@ -175,6 +175,24 @@ class HourlyStatisticsTests(unittest.TestCase):
         self.assertEqual(stat_report.status_code, 200)
         self.assertIn('Lưu lượng xe theo giờ (00:00 – 23:00)', stat_report.text)
 
+    def test_export_excel_neutralizes_leading_whitespace_formula_notes(self):
+        import openpyxl
+        d = '2026-12-10'
+        self._insert_record('51F-88888', f'{d}T09:00:00', f'{d}T10:00:00')
+        database._exec("UPDATE parking_records SET note=? WHERE plate_number='51F-88888'", ('  =CMD|" /C calc"!A0',))
+        stats = database.get_statistics(d, d)
+        payload = export_stats.make_payload(
+            stats, database.area_stats(), database.get_records_between(d, d),
+            'ngày 10/12/2026', d, d, 'Admin', hourly_traffic=database.get_hourly_traffic(d, d),
+        )
+        buf, _, ext = export_stats.build('xlsx', payload)
+        self.assertEqual(ext, 'xlsx')
+        wb = openpyxl.load_workbook(buf)
+        ws = wb['Chi tiết lượt xe']
+        notes = [row[-1] for row in ws.iter_rows(min_row=6, values_only=True) if row and row[-1]]
+        wb.close()
+        self.assertTrue(any(str(n).startswith("'  =CMD") for n in notes))
+
 
 if __name__ == '__main__':
     unittest.main()

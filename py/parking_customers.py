@@ -35,6 +35,17 @@ def parse_profile(form):
         errors.append('Địa chỉ tối đa 500 ký tự.')
     if len(profile['customer_note']) > 2000:
         errors.append('Ghi chú tối đa 2.000 ký tự.')
+    dob = profile['dob']
+    if dob:
+        try:
+            parsed_dob = date.fromisoformat(dob)
+            if parsed_dob > date.today():
+                errors.append('Ngày sinh không được lớn hơn ngày hiện tại.')
+        except ValueError:
+            errors.append('Ngày sinh phải đúng định dạng YYYY-MM-DD.')
+    gender = profile['gender']
+    if gender and gender not in ('Nam', 'Nữ', 'Khác'):
+        errors.append('Giới tính không hợp lệ.')
     return profile, errors
 
 
@@ -158,7 +169,8 @@ def customer_context(args, today=None):
     for key in ('min_fee', 'max_fee'):
         if filters[key]:
             try:
-                amount = int(filters[key])
+                raw_fee = filters[key].replace('.', '').replace(',', '').strip()
+                amount = int(raw_fee)
                 if amount < 0:
                     raise ValueError
                 amounts[key] = amount
