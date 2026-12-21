@@ -325,7 +325,8 @@ def register_support(app):
     def list_ai_feedback():
         require_admin()
         status_filter = request.args.get('status') or None
-        return jsonify(support_feedback.list_feedback(status=status_filter))
+        limit_param = request.args.get('limit')
+        return jsonify(support_feedback.list_feedback(status=status_filter, limit=limit_param))
 
     @bp.post('/ai/feedback/<int:feedback_id>/review')
     def review_ai_feedback(feedback_id):
