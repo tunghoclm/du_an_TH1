@@ -426,7 +426,14 @@
         <button type="button" class="pos-tab active" data-pos-method="cash" role="tab" aria-selected="true">
           <span>💵 Tiền mặt</span>
         </button>
-        <button type="button" class="pos-tab" data-pos-method="transfer" role="tab" aria-selected="false">
+        <button type="button"
+                class="pos-tab is-disabled"
+                data-pos-method="transfer"
+                role="tab"
+                aria-selected="false"
+                disabled
+                aria-disabled="true"
+                title="Chức năng thanh toán VietQR đang tạm khóa">
           <span>📲 Chuyển khoản VietQR</span>
         </button>
       </div>

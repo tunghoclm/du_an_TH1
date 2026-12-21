@@ -203,14 +203,6 @@
 
 <!-- Khung bên phải: Lịch sử xe ra vào & Tra cứu nhanh -->
 <section class="cabin-ticket cabin-pane" aria-label="Lịch sử xe vào ra">
-  <form class="lanes-quick-lookup" id="lanes-quick-lookup-form">
-    <label for="lanes-plate-lookup">Tra cứu nhanh &amp; đưa vào làn ra</label>
-    <div class="lanes-lookup-row">
-      <input type="text" id="lanes-plate-lookup" name="plate" placeholder="Nhập biển số (VD: 51F-12345)" autocomplete="off">
-      <button type="submit">Đưa vào làn ra</button>
-    </div>
-  </form>
-
   <section class="lanes-activity lanes-history-pane" id="lanes-activity" aria-label="Lịch sử xe đang gửi và lượt ra gần đây">
     <div class="lanes-activity-head">
       <div class="lanes-activity-tabs" role="tablist">
@@ -259,7 +251,6 @@
           </div>
           <div class="lanes-history-bottom">
             <span class="lanes-time-text">Vào: {{ r.entry_time[11:19] }} · {{ r.entry_time[:10]|vdate }}{% if r.preview_duration %} · {{ r.preview_duration }}{% endif %}</span>
-            <button type="button" class="lanes-row-btn" data-fill-exit-plate="{{ r.plate_number }}">Đưa vào làn ra</button>
           </div>
         </article>
         {% endfor %}
@@ -305,7 +296,6 @@
           <div class="lanes-history-bottom">
             {% if is_in %}
               <span class="lanes-time-text">Vào: {{ r.entry_time[11:19] }} · {{ r.entry_time[:10]|vdate }}{% if r.preview_duration %} · {{ r.preview_duration }}{% endif %}</span>
-              <button type="button" class="lanes-row-btn" data-fill-exit-plate="{{ r.plate_number }}">Đưa vào làn ra</button>
             {% else %}
               <span class="lanes-time-text">Vào {{ r.entry_time[11:19] }} → Ra {{ r.exit_time[11:19] if r.exit_time else '—' }} · {{ r.exit_time[:10]|vdate if r.exit_time else '' }}</span>
               <a href="{{ url_for('invoice_print', record_id=r.id) }}" target="_blank" rel="noopener" class="lanes-row-btn is-muted">In phiếu ↗</a>
@@ -356,7 +346,6 @@
     </dl>
   </div>
   <footer class="lanes-detail-foot">
-    <button type="button" class="lanes-row-btn" id="lanes-detail-fill-exit" hidden>Đưa vào làn ra</button>
     <a href="#" target="_blank" rel="noopener" class="lanes-row-btn" id="lanes-detail-print" hidden>In phiếu ↗</a>
     <button type="button" class="lanes-secondary-btn" id="lanes-detail-close-btn">Đóng</button>
   </footer>
