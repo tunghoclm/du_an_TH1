@@ -165,6 +165,19 @@ class PlateLiveTests(unittest.TestCase):
         self.assertAlmostEqual(summary['live']['char_accuracy'], round(1.875 / 3, 4))
         self.assertEqual(summary['live']['median_ms'], 130.0)
 
+    def test_plate_utils_normalization_validation_and_ocr_confusion_fixes(self):
+        import plate_utils
+
+        self.assertEqual(plate_utils.normalize_plate('29-L1 313.32'), '29-L131332')
+        self.assertEqual(plate_utils.normalize_plate('51F.123.45'), '51F-12345')
+        self.assertEqual(plate_utils.normalize_plate('29-AA12345'), '29AA-12345')
+        self.assertTrue(plate_utils.is_valid_plate_format('29-L131332'))
+        self.assertTrue(plate_utils.is_valid_plate_format('29AA-12345'))
+        self.assertFalse(plate_utils.is_valid_plate_format('INVALID'))
+        self.assertEqual(plate_utils.fix_ocr_plate('Z9-L1313B2'), '29-L131382')
+        self.assertEqual(plate_utils.fix_ocr_plate('51F-12O4S'), '51F-12045')
+        self.assertEqual(plate_utils.assemble_plate(['29-L1', '313.32']), '29-L131332')
+
 
 if __name__ == '__main__':
     unittest.main()

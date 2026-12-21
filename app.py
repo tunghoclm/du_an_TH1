@@ -2847,22 +2847,16 @@ def settings():
         if setting_type == 'payment':
             if session.get('role') not in ('admin', 'manager'):
                 abort(403)
-            bank_bin = request.form.get('vietqr_bank_bin', '').strip()
-            bank_name = request.form.get('vietqr_bank_name', '').strip()
-            acc_num = request.form.get('vietqr_account_number', '').strip()
-            acc_name = request.form.get('vietqr_account_name', '').strip().upper()
-            template = request.form.get('vietqr_template', 'compact2').strip()
-
-            if not acc_num or not bank_bin:
-                flash('Vui lòng chọn ngân hàng và nhập số tài khoản hợp lệ.', 'error')
-                return redirect(url_for('settings', section='payment'))
-
-            database.set_setting('vietqr_bank_bin', bank_bin)
-            database.set_setting('vietqr_bank_name', bank_name or 'Ngân hàng')
-            database.set_setting('vietqr_account_number', acc_num)
-            database.set_setting('vietqr_account_name', acc_name or 'SMART PARKING')
-            database.set_setting('vietqr_template', template or 'compact2')
-            flash('Đã lưu cấu hình tài khoản nhận tiền VietQR thành công.', 'success')
+            # Khóa chức năng lưu thông tin tài khoản ngân hàng cá nhân trong dự án
+            for key in (
+                'vietqr_bank_bin',
+                'vietqr_bank_name',
+                'vietqr_account_number',
+                'vietqr_account_name',
+                'vietqr_template',
+            ):
+                database.set_setting(key, '')
+            flash('Chức năng cấu hình tài khoản ngân hàng VietQR đã bị vô hiệu hóa (không lưu thông tin cá nhân).', 'error')
             return redirect(url_for('settings', section='payment'))
 
         if setting_type == 'store':
@@ -2894,11 +2888,12 @@ def settings():
 
         return redirect(url_for('settings'))
 
-    vietqr_bank_bin = database.get_setting('vietqr_bank_bin', '970407')
-    vietqr_bank_name = database.get_setting('vietqr_bank_name', 'Techcombank')
-    vietqr_account_number = database.get_setting('vietqr_account_number', '19036888888')
-    vietqr_account_name = database.get_setting('vietqr_account_name', 'SMART PARKING')
-    vietqr_template = database.get_setting('vietqr_template', 'compact2')
+    vietqr_cfg = vietqr_context()
+    vietqr_bank_bin = vietqr_cfg['vietqr_bank_bin']
+    vietqr_bank_name = vietqr_cfg['vietqr_bank_name']
+    vietqr_account_number = vietqr_cfg['vietqr_account_number']
+    vietqr_account_name = vietqr_cfg['vietqr_account_name']
+    vietqr_template = vietqr_cfg['vietqr_template']
     store_settings = get_store_settings()
     zone_status = request.args.get('zone_status', '').strip()
     zone_q = request.args.get('zone_q', '').strip()
@@ -3476,13 +3471,13 @@ def parse_vehicle_forms(form):
 
 
 def vietqr_context():
-    """Cấu hình VietQR dùng chung cho cổng ra, khách hàng và cài đặt."""
+    """Cấu hình VietQR luôn để trống — vô hiệu hóa lưu/hiển thị thông tin tài khoản ngân hàng."""
     return {
-        'vietqr_bank_bin': database.get_setting('vietqr_bank_bin', '970407'),
-        'vietqr_bank_name': database.get_setting('vietqr_bank_name', 'Techcombank'),
-        'vietqr_account_number': database.get_setting('vietqr_account_number', '19036888888'),
-        'vietqr_account_name': database.get_setting('vietqr_account_name', 'SMART PARKING'),
-        'vietqr_template': database.get_setting('vietqr_template', 'compact2'),
+        'vietqr_bank_bin': '',
+        'vietqr_bank_name': '',
+        'vietqr_account_number': '',
+        'vietqr_account_name': '',
+        'vietqr_template': '',
     }
 
 
