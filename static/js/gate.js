@@ -740,8 +740,17 @@
         }
 
         function switchPosMethod(method) {
+            // Nút Chuyển khoản VietQR luôn khóa thành nút chết (không sử dụng tài khoản ngân hàng cá nhân)
+            if (method === 'transfer') {
+                method = 'cash';
+            }
             currentMethod = method;
             posModal.querySelectorAll('[data-pos-method]').forEach(tab => {
+                if (tab.dataset.posMethod === 'transfer') {
+                    tab.disabled = true;
+                    tab.classList.add('is-disabled');
+                    tab.setAttribute('aria-disabled', 'true');
+                }
                 const active = tab.dataset.posMethod === method;
                 tab.classList.toggle('active', active);
                 tab.setAttribute('aria-selected', String(active));
@@ -760,37 +769,16 @@
             const plateDisp = $('pos-plate-display');
             if (plateDisp && curPlate) plateDisp.textContent = curPlate;
 
-            const fee = getFee();
-            const cleanPlate = curPlate.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-
-            // Dynamic VietQR Configuration from System Settings
-            const qrBin = form.dataset.vietqrBin || '970407';
-            const qrBankName = form.dataset.vietqrBankName || 'Techcombank';
-            const qrAccount = form.dataset.vietqrAccount || '19036888888';
-            const qrName = form.dataset.vietqrName || 'SMART PARKING';
-            const qrTemplate = form.dataset.vietqrTemplate || 'compact2';
-
             const qrImg = $('pos-vietqr-img');
-            const qrBankEl = posModal.querySelector('.pos-qr-bank');
-            const qrNameEl = posModal.querySelector('.pos-qr-name');
-            const qrAmount = $('pos-qr-amount-text');
-            const qrMemo = $('pos-qr-memo-text');
-
-            if (qrBankEl) qrBankEl.textContent = qrBankName + ' · ' + qrAccount;
-            if (qrNameEl) qrNameEl.textContent = qrName;
             if (qrImg) {
-                qrImg.src = 'https://img.vietqr.io/image/' + qrBin + '-' + encodeURIComponent(qrAccount)
-                    + '-' + qrTemplate + '.png?amount=' + fee
-                    + '&addInfo=' + encodeURIComponent('XE ' + cleanPlate)
-                    + '&accountName=' + encodeURIComponent(qrName);
+                qrImg.removeAttribute('src');
+                qrImg.hidden = true;
             }
-            if (qrAmount) qrAmount.textContent = formatMoney(fee);
-            if (qrMemo) qrMemo.textContent = 'Nội dung: XE ' + cleanPlate;
 
-            // Áp dụng Tùy chọn cài đặt Cabin (Thanh toán & Phiếu xe)
+            // Áp dụng Tùy chọn cài đặt Cabin (Thanh toán & Phiếu xe), luôn cố định Tiền mặt vì nút QR là nút chết
             const prefs = getCabinPrefs();
             const autoFill = 'auto_fill_pay' in prefs ? Boolean(prefs.auto_fill_pay) : true;
-            const defaultMethod = (prefs.default_payment === 'transfer') ? 'transfer' : 'cash';
+            const defaultMethod = 'cash';
             discountUnit = (prefs.discount_unit === 'percent') ? 'percent' : 'vnd';
             const discInput = $('pos-discount-input');
             const inlineDisc = $('exit-discount-input');
@@ -853,7 +841,13 @@
 
         // Tabs
         posModal.querySelectorAll('[data-pos-method]').forEach(tab => {
-            tab.addEventListener('click', () => switchPosMethod(tab.dataset.posMethod));
+            tab.addEventListener('click', event => {
+                if (tab.disabled || tab.classList.contains('is-disabled') || tab.dataset.posMethod === 'transfer') {
+                    event.preventDefault();
+                    return;
+                }
+                switchPosMethod(tab.dataset.posMethod);
+            });
         });
 
         // Chips
