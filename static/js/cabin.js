@@ -1886,22 +1886,6 @@
             });
         });
 
-        function fillExitLane(plate) {
-            const clean = (plate || '').trim().toUpperCase();
-            if (!clean) return;
-            const plateInput = document.querySelector('[data-lane-plate="exit"]');
-            const tokenInput = document.querySelector('[data-lane-token="exit"]');
-            if (plateInput) {
-                plateInput.value = clean;
-                plateInput.focus();
-            }
-            if (tokenInput?.value) {
-                submitLaneAction('exit', 'recognize');
-            } else {
-                showLaneFeedback('exit', 'success', `Đã điền biển số ${clean} vào Làn ra. Hãy chụp camera hoặc tải ảnh để xác nhận.`);
-            }
-        }
-
         const detailDialog = $('lanes-detail-dialog');
         function openHistoryDetail(item) {
             if (!detailDialog || !item) return;
@@ -1958,12 +1942,7 @@
                 }
             }
 
-            const fillBtn = $('lanes-detail-fill-exit');
             const printLink = $('lanes-detail-print');
-            if (fillBtn) {
-                fillBtn.hidden = !isIn;
-                fillBtn.dataset.plate = d.plate || '';
-            }
             if (printLink) {
                 printLink.hidden = isIn || !d.invoiceUrl;
                 if (d.invoiceUrl) printLink.href = d.invoiceUrl;
@@ -1977,11 +1956,6 @@
             $('lanes-detail-close-btn')?.addEventListener('click', closeDetail);
             detailDialog.addEventListener('click', e => {
                 if (e.target === detailDialog) closeDetail();
-            });
-            $('lanes-detail-fill-exit')?.addEventListener('click', e => {
-                const plate = e.currentTarget.dataset.plate;
-                closeDetail();
-                fillExitLane(plate);
             });
         }
 
@@ -1997,12 +1971,6 @@
                 });
                 lanePanels.forEach(panel => { panel.hidden = panel.dataset.lanesPanel !== target; });
             }));
-            document.querySelectorAll('[data-fill-exit-plate]').forEach(btn => {
-                btn.addEventListener('click', e => {
-                    e.stopPropagation();
-                    fillExitLane(btn.dataset.fillExitPlate);
-                });
-            });
             document.querySelectorAll('[data-history-detail]').forEach(item => {
                 item.addEventListener('click', e => {
                     if (e.target.closest('a, button')) return;
@@ -2022,11 +1990,6 @@
             });
         }
         bindActivityControls();
-
-        $('lanes-quick-lookup-form')?.addEventListener('submit', e => {
-            e.preventDefault();
-            fillExitLane($('lanes-plate-lookup')?.value);
-        });
     }
     $('cabin-search-focus')?.addEventListener('click', () => search?.focus());
     viewToggle?.addEventListener('click', () => {

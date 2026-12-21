@@ -500,16 +500,23 @@ class GateTests(unittest.TestCase):
         self.assertTrue(all(attrs['type'] == 'button' for attrs in source_buttons))
 
     def test_system_settings_vietqr_configuration_and_gate_reflection(self):
-        # 1. Access Settings -> section=payment
+        # 1. Trang Thiết lập -> Thanh toán & VietQR để trống hoàn toàn và khóa toàn bộ ô nhập + nút Lưu thành nút chết
         page = self.client.get('/settings?section=payment')
         self.assertEqual(page.status_code, 200)
         self.assertIn('Thanh toán &amp; VietQR', page.text)
         self.assertIn('name="vietqr_account_number"', page.text)
+        self.assertNotIn('19036888888', page.text)
+        self.assertRegex(page.text, r'id="vietqr_account_number"[^>]*value=""')
+        self.assertRegex(page.text, r'<select[^>]*id="vietqr_bank_bin"[^>]*disabled')
+        self.assertRegex(page.text, r'<input[^>]*id="vietqr_account_number"[^>]*disabled')
+        self.assertRegex(page.text, r'<input[^>]*id="vietqr_account_name"[^>]*disabled')
+        self.assertRegex(page.text, r'<select[^>]*id="vietqr_template"[^>]*disabled')
+        self.assertRegex(page.text, r'<button[^>]*id="vietqr-save-btn"[^>]*disabled')
 
-        # 2. Save custom bank account
+        # 2. Kể cả gửi POST trực tiếp lên /settings?section=payment cũng không lưu thông tin tài khoản cá nhân
         save_resp = self.client.post('/settings?section=payment', data={
             'setting_type': 'payment',
-            'vietqr_bank_bin': '970436', # Vietcombank
+            'vietqr_bank_bin': '970436',
             'vietqr_bank_name': 'Vietcombank',
             'vietqr_account_number': '0011002233445',
             'vietqr_account_name': 'BAI XE TRUNG TAM',
@@ -517,18 +524,21 @@ class GateTests(unittest.TestCase):
         })
         self.assertEqual(save_resp.status_code, 302)
         self.assertIn('/settings?section=payment', save_resp.location)
+        self.assertEqual(database.get_setting('vietqr_bank_bin'), '')
+        self.assertEqual(database.get_setting('vietqr_account_number'), '')
+        self.assertEqual(database.get_setting('vietqr_account_name'), '')
 
-        # 3. Check values stored in database
-        self.assertEqual(database.get_setting('vietqr_bank_bin'), '970436')
-        self.assertEqual(database.get_setting('vietqr_account_number'), '0011002233445')
-        self.assertEqual(database.get_setting('vietqr_account_name'), 'BAI XE TRUNG TAM')
-
-        # 4. Check Exit Gate reflects custom VietQR settings
+        # 3. Bên Cabin (Làn xe ra) vẫn hiển thị nút Chuyển khoản VietQR nhưng luôn là nút chết (disabled) và thông tin rỗng
         self.park(plate='51K-99999')
         preview, token = self.recognize('/exit', plate='51K-99999')
-        self.assertIn('data-vietqr-bin="970436"', preview.text)
-        self.assertIn('data-vietqr-account="0011002233445"', preview.text)
-        self.assertIn('data-vietqr-name="BAI XE TRUNG TAM"', preview.text)
+        self.assertIn('data-vietqr-bin=""', preview.text)
+        self.assertIn('data-vietqr-account=""', preview.text)
+        self.assertIn('data-vietqr-name=""', preview.text)
+        self.assertIn('Chuyển khoản VietQR', preview.text)
+        self.assertRegex(
+            preview.text,
+            r'<button[^>]*data-pos-method="transfer"[^>]*disabled[^>]*>',
+        )
 
     def test_exit_lane_has_confirm_and_pay_buttons_and_pay_redirects_to_invoice_print(self):
         self.park()
@@ -574,6 +584,8 @@ class GateTests(unittest.TestCase):
         self.assertIn('51F-88888', res.text)
         self.assertIn('lanes-kpi-bar', res.text)
         self.assertIn('lanes-activity', res.text)
+        self.assertNotIn('Đưa vào làn ra', res.text)
+        self.assertNotIn('data-fill-exit-plate', res.text)
 
         # Inline confirm without token returns JSON error without redirecting away
         inline_err = self.client.post('/entry', data={'inline': '1', 'action': 'confirm'})
