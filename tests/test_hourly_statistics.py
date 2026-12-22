@@ -193,6 +193,24 @@ class HourlyStatisticsTests(unittest.TestCase):
         wb.close()
         self.assertTrue(any(str(n).startswith("'  =CMD") for n in notes))
 
+    def test_statistics_export_routes_xlsx_and_pdf(self):
+        d = '2026-12-10'
+        self._insert_record('51F-99999', f'{d}T08:15:00', f'{d}T09:45:00', entry_gate='Cổng chính')
+
+        xlsx_res = self.client.get(f'/statistics/export/xlsx?range=custom&from={d}&to={d}')
+        self.assertEqual(xlsx_res.status_code, 200)
+        self.assertIn(f'thong-ke_{d}_{d}.xlsx', xlsx_res.headers.get('Content-Disposition', ''))
+        self.assertTrue(xlsx_res.data.startswith(b'PK'))
+
+        pdf_res = self.client.get(f'/statistics/export/pdf?range=custom&from={d}&to={d}')
+        self.assertEqual(pdf_res.status_code, 200)
+        self.assertIn(f'thong-ke_{d}_{d}.pdf', pdf_res.headers.get('Content-Disposition', ''))
+        self.assertTrue(pdf_res.data.startswith(b'%PDF'))
+
+        all_res = self.client.get('/statistics/export/xlsx?range=all')
+        self.assertEqual(all_res.status_code, 200)
+        self.assertIn('thong-ke_tat-ca_', all_res.headers.get('Content-Disposition', ''))
+
 
 if __name__ == '__main__':
     unittest.main()

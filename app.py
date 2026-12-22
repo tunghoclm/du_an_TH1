@@ -2547,7 +2547,7 @@ def statistics_export(fmt):
     return send_file(
         buf,
         as_attachment=True,
-        download_name=f'thong-ke_{start}_{end}.{ext}',
+        download_name=f"thong-ke_{start_iso or 'tat-ca'}_{end_iso}.{ext}",
         mimetype=mimetype,
     )
 
